@@ -1,4 +1,6 @@
 {
+  "domain": "miele_cloud",
+  "name": "Miele Cloud",
   "after_dependencies": [
     "recorder"
   ],
@@ -10,11 +12,9 @@
     "application_credentials"
   ],
   "documentation": "https://github.com/dimabutenko/ha-miele-cloud",
-  "domain": "miele_cloud",
   "integration_type": "hub",
   "iot_class": "cloud_push",
   "issue_tracker": "https://github.com/dimabutenko/ha-miele-cloud/issues",
-  "name": "Miele Cloud",
   "requirements": [],
   "version": "0.3.0"
 }

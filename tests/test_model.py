@@ -70,14 +70,15 @@ def test_fresh_cycle_progress_and_end():
     tr.touch(mins(30) + timedelta(seconds=40))
     last = st(5, (0, 0))
     tr.update(last, mins(60))
-    assert tr.progress(last, mins(60))[0] == 99.0  # capped until the device says it is done
+    assert tr.progress(last, mins(60))[0] == 100.0  # 0:00 after counting down = program over
     done = st(7, (0, 0), phase=0)
     tr.update(done, mins(61))
     assert tr.progress(done, mins(61))[0] == 100.0
     assert not tr.is_active and len(tr.finished) == 1
     rec = tr.finished[0]
-    assert rec["duration_min"] == 61.0 and rec["start_source"] == "transition"
-    assert rec["end_error_s"] == 60.0  # last positive tick: rem 0:30 at +30 -> predicted +60, ended +61
+    assert rec["duration_min"] == 60.0 and rec["start_source"] == "transition"
+    assert rec["end_source"] == "zero" and rec["released_at"] == mins(61)
+    assert rec["end_error_s"] == 0.0  # last positive tick: rem 0:30 at +30 -> predicted +60, ended +60
 
 
 def test_dryer_adds_time():
@@ -91,6 +92,36 @@ def test_dryer_adds_time():
     pct, total = tr.progress(s, mins(40))
     assert total == 65.0 and pct == 61.5  # honest recalculation, not a frozen 99 %
     assert [p["phase"] for p in tr.active["phases"]] == [11018]
+
+
+def test_real_dryer_sequence_ends_at_zero_not_at_release():
+    """Replay of the logged dryer cycle: 0:00 + new phase, then ~43 min of crease guard."""
+    tr = model.CycleTracker()
+    tr.update(st(1, (0, 0), prog=0, phase=0), mins(-1))
+    tr.update(st(5, (0, 3)), T0)
+    tr.update(st(5, (0, 1)), mins(2))
+    s0 = st(5, (0, 0), phase=11055)
+    tr.update(s0, mins(3.5))
+    assert tr.active["zero_since"] == mins(3.5) and tr.end_estimate(mins(4)) is None
+    assert tr.progress(s0, mins(30)) == (100.0, 3.5)  # still "in use", but the program is done
+    tr.update(st(5, (0, 0), phase=11029), mins(32))
+    tr.touch(mins(47))
+    tr.update(st(3, (1, 11), phase=0), mins(47))  # the user picks a new program
+    rec = tr.finished[0]
+    assert rec["end"] == mins(3.5) and rec["end_source"] == "zero"
+    assert rec["released_at"] == mins(47) and rec["duration_min"] == 3.5
+    assert [p["phase"] for p in tr.finished[0]["phases"]] == [11018, 11055, 11029]
+    assert tr.planned_start is None  # status 3 with startTime 0:00: just a selected program
+
+
+def test_extension_after_zero_reopens_the_program():
+    tr = model.CycleTracker()
+    tr.update(st(1, (0, 0), prog=0, phase=0), mins(-1))
+    tr.update(st(5, (0, 5)), T0)
+    tr.update(st(5, (0, 0)), mins(5))
+    assert tr.active["zero_since"] == mins(5)
+    tr.update(st(5, (0, 12)), mins(6))  # moisture sensor: not dry yet
+    assert tr.active["zero_since"] is None and tr.active["extensions"] == 1
 
 
 def test_overrun_has_no_end_time():

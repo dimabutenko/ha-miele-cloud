@@ -172,7 +172,10 @@ def _parse_dt(value: Any) -> datetime | None:
 
 
 # ---------------------------------------------------------------- persistence
-_DT_KEYS = {"started_at", "remaining_changed_at", "start", "end", "at", "last_seen", "planned_start"}
+_DT_KEYS = {
+    "started_at", "remaining_changed_at", "start", "end", "at", "last_seen", "planned_start",
+    "zero_since", "released_at",
+}
 
 
 def _to_json(obj: Any) -> Any:
@@ -322,12 +325,21 @@ class CycleTracker:
             "extensions": 0,
             "adjustments": [],
             "phases": [],
+            # When the remaining time reached 0:00 after counting down. Dryers keep the
+            # status "in use" for a long crease-guard phase after that, so this, not the
+            # status change, is the real end of the program.
+            "zero_since": None,
         }
 
     def _track(self, st: DeviceState, now: datetime) -> None:
         a = self.active
         assert a is not None
         rem = st.remaining_min
+        if rem is not None:
+            if rem > 0:
+                a["zero_since"] = None  # the program was extended (e.g. by moisture)
+            elif a["zero_since"] is None and (a["first_remaining_min"] or a["last_positive"]):
+                a["zero_since"] = now
         if rem is not None and rem != a["remaining_min"]:
             prev = a["remaining_min"]
             if prev is not None and rem > prev + 1:  # e.g. the dryer adds time by moisture
@@ -358,13 +370,17 @@ class CycleTracker:
             predicted = a["remaining_changed_at"] + timedelta(minutes=a["remaining_min"] or 0)
             now = min(max(predicted, self.last_seen), now)
             end_source = "late"
+        released = now
+        zero = a.get("zero_since")
+        if zero is not None and zero <= now and end_source == "transition":
+            now, end_source = zero, "zero"  # program end, not the later status change
         started = a["started_at"]
         duration = round((now - started).total_seconds() / 60, 1) if started else None
         if duration is not None and duration < MIN_CYCLE_MINUTES:
             return
         error = None
         lp = a.get("last_positive")
-        if lp and lp.get("rem") and end_source == "transition":
+        if lp and lp.get("rem") and end_source in ("transition", "zero"):
             predicted = lp["at"] + timedelta(minutes=lp["rem"])
             error = round((now - predicted).total_seconds(), 1)
         self.finished.append(
@@ -379,6 +395,7 @@ class CycleTracker:
                 "phases": a["phases"],
                 "start_source": a["start_source"],
                 "end_source": end_source,
+                "released_at": released,
                 "end_error_s": error,
                 "water_l": None,
                 "energy_kwh": None,
@@ -463,6 +480,9 @@ class CycleTracker:
             return 100.0, None
         if not self.active:
             return 0.0, None
+        a = self.active
+        if a.get("zero_since") and a["started_at"]:
+            return 100.0, round((a["zero_since"] - a["started_at"]).total_seconds() / 60, 1)
         elapsed = self.elapsed_min(st, now)
         rem = st.remaining_min
         if elapsed is None or rem is None:
@@ -475,7 +495,7 @@ class CycleTracker:
     def end_estimate(self, now: datetime) -> datetime | None:
         """Anchored at the minute the remaining time last changed, not at the push."""
         a = self.active
-        if not a or a["remaining_min"] is None:
+        if not a or a["remaining_min"] is None or a.get("zero_since"):
             return None
         est = a["remaining_changed_at"] + timedelta(
             minutes=a["remaining_min"], seconds=self.end_bias_s
@@ -496,5 +516,6 @@ class CycleTracker:
                 start_source=a["start_source"],
                 first_estimate_minutes=a["first_remaining_min"],
                 extensions=a["extensions"],
+                program_ended_at=a["zero_since"].isoformat() if a.get("zero_since") else None,
             )
         return out

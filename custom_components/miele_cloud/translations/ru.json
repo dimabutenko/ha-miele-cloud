@@ -1,0 +1,164 @@
+{
+  "application_credentials": {
+    "description": "Создайте бесплатный аккаунт разработчика и получите client ID и secret на [{developer_url}]({developer_url}), затем введите их здесь. См. [инструкцию]({more_info_url})."
+  },
+  "config": {
+    "step": {
+      "pick_implementation": {
+        "title": "Выберите способ авторизации"
+      },
+      "reauth_confirm": {
+        "title": "Повторная авторизация Miele Cloud",
+        "description": "Интеграции Miele Cloud нужно заново авторизовать ваш аккаунт Miele."
+      }
+    },
+    "abort": {
+      "already_configured": "Аккаунт уже настроен",
+      "already_in_progress": "Настройка уже выполняется",
+      "authorize_url_timeout": "Тайм-аут при создании ссылки авторизации",
+      "missing_configuration": "Компонент не настроен. Следуйте документации.",
+      "missing_credentials": "Сначала добавьте client ID и secret Miele в «Учётные данные приложений».",
+      "no_url_available": "Нет доступного URL. Подробнее: [справка]({docs_url})",
+      "oauth_error": "Получены некорректные данные токена.",
+      "oauth_failed": "Ошибка получения токена доступа.",
+      "oauth_timeout": "Тайм-аут получения токена OAuth.",
+      "oauth_unauthorized": "Ошибка авторизации OAuth при получении токена.",
+      "reauth_successful": "Повторная авторизация прошла успешно",
+      "user_rejected_authorize": "Привязка аккаунта отклонена: {error}",
+      "wrong_account": "Авторизован другой аккаунт Miele"
+    },
+    "create_entry": {
+      "default": "Авторизация прошла успешно"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "Статус",
+        "state": {
+          "off": "Выключена",
+          "on": "Включена",
+          "programmed": "Программа выбрана",
+          "waiting_to_start": "Ожидает старта",
+          "in_use": "Работает",
+          "pause": "Пауза",
+          "end_of_cycle": "Цикл завершён",
+          "failure": "Ошибка",
+          "interrupted": "Прервана",
+          "idle": "Простой",
+          "rinse_hold": "Ожидание после полоскания",
+          "service": "Сервис",
+          "superfreezing": "Суперзаморозка",
+          "supercooling": "Суперохлаждение",
+          "superheating": "Супернагрев",
+          "supercooling_superfreezing": "Суперохлаждение и заморозка",
+          "not_connected": "Нет связи"
+        }
+      },
+      "program": {
+        "name": "Программа"
+      },
+      "program_phase": {
+        "name": "Фаза программы"
+      },
+      "remaining_time": {
+        "name": "Осталось"
+      },
+      "end_time": {
+        "name": "Время окончания"
+      },
+      "start_time": {
+        "name": "Отложенный старт"
+      },
+      "progress": {
+        "name": "Прогресс"
+      },
+      "spin_speed": {
+        "name": "Скорость отжима"
+      },
+      "drying_step": {
+        "name": "Степень сушки"
+      },
+      "last_cycle_program": {
+        "name": "Программа последнего цикла"
+      },
+      "last_cycle_start": {
+        "name": "Начало последнего цикла"
+      },
+      "last_cycle_end": {
+        "name": "Конец последнего цикла"
+      },
+      "last_cycle_energy": {
+        "name": "Энергия последнего цикла"
+      },
+      "last_cycle_water": {
+        "name": "Вода последнего цикла"
+      },
+      "cycle_start": {
+        "name": "Начало цикла"
+      }
+    },
+    "binary_sensor": {
+      "door": {
+        "name": "Дверца"
+      },
+      "failure": {
+        "name": "Неисправность"
+      },
+      "notification": {
+        "name": "Уведомление"
+      },
+      "remote_control": {
+        "name": "Удалённое управление"
+      },
+      "mobile_start": {
+        "name": "Мобильный старт"
+      }
+    },
+    "button": {
+      "start": {
+        "name": "Старт"
+      },
+      "stop": {
+        "name": "Стоп"
+      },
+      "pause": {
+        "name": "Пауза"
+      },
+      "power_on": {
+        "name": "Включить"
+      },
+      "power_off": {
+        "name": "Выключить"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Параметры Miele Cloud",
+        "data": {
+          "language": "Язык названий программ"
+        },
+        "data_description": {
+          "language": "Названия программ и фаз. Облако локализует только их, статусы остаются английскими."
+        }
+      }
+    }
+  },
+  "selector": {
+    "language": {
+      "options": {
+        "en": "Английский",
+        "pl": "Польский",
+        "de": "Немецкий",
+        "da": "Датский",
+        "es": "Испанский",
+        "fr": "Французский",
+        "it": "Итальянский",
+        "nb": "Норвежский",
+        "nl": "Нидерландский"
+      }
+    }
+  }
+}

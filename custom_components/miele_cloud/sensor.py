@@ -1,0 +1,250 @@
+"""Sensors: status, program, phase, timing, progress, cycle history."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any
+
+from homeassistant.components.sensor import (
+    SensorDeviceClass,
+    SensorEntity,
+    SensorEntityDescription,
+    SensorStateClass,
+)
+from homeassistant.const import (
+    PERCENTAGE,
+    EntityCategory,
+    UnitOfEnergy,
+    UnitOfTime,
+    UnitOfVolume,
+)
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
+
+from .const import DRYING_TYPES, LAST_USED_TYPES, SPIN_TYPES, WATER_TYPES
+from .coordinator import MieleConfigEntry, MieleCoordinator, MieleDevice
+from .entity import MieleEntity, async_add_for_devices
+from .model import STATUS_OPTIONS
+
+PARALLEL_UPDATES = 0
+
+
+def _end_time(dev: MieleDevice) -> datetime | None:
+    if dev.state.status_raw not in (5, 6):
+        return None
+    return dev.tracker.end_estimate(dt_util.utcnow())
+
+
+def _start_time(dev: MieleDevice) -> datetime | None:
+    """Planned start of a delayed program."""
+    if dev.state.start_in_min is None:
+        return None
+    return dev.tracker.planned_start
+
+
+def _cycle_start(dev: MieleDevice) -> datetime | None:
+    return dev.tracker.active["started_at"] if dev.tracker.active else None
+
+
+def _remaining(dev: MieleDevice) -> int | None:
+    return dev.state.remaining_min if dev.state.status_raw in (5, 6, 4, 3) else 0
+
+
+def _progress(dev: MieleDevice) -> float | None:
+    return dev.tracker.progress(dev.state, dt_util.utcnow())[0]
+
+
+def _last(dev: MieleDevice, key: str) -> Any:
+    return dev.tracker.finished[-1].get(key) if dev.tracker.finished else None
+
+
+@dataclass(frozen=True, kw_only=True)
+class MieleSensorDescription(SensorEntityDescription):
+    value_fn: Callable[[MieleDevice], Any]
+    attrs_fn: Callable[[MieleDevice], dict[str, Any]] | None = None
+    types: set[int] | None = None  # None = every device type
+    # Timestamps jitter by seconds between pushes; ignore moves below this.
+    hysteresis: timedelta | None = None
+
+
+SENSORS: tuple[MieleSensorDescription, ...] = (
+    MieleSensorDescription(
+        key="status",
+        translation_key="status",
+        device_class=SensorDeviceClass.ENUM,
+        options=STATUS_OPTIONS,
+        value_fn=lambda d: d.state.status_key,
+        attrs_fn=lambda d: {"status_raw": d.state.status_raw},
+    ),
+    MieleSensorDescription(
+        key="program",
+        translation_key="program",
+        value_fn=lambda d: d.state.program,
+        attrs_fn=lambda d: {"program_id": d.state.program_id},
+    ),
+    MieleSensorDescription(
+        key="program_phase",
+        translation_key="program_phase",
+        value_fn=lambda d: d.state.phase,
+        attrs_fn=lambda d: {"phase_id": d.state.phase_raw},
+    ),
+    MieleSensorDescription(
+        key="remaining_time",
+        translation_key="remaining_time",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        value_fn=_remaining,
+    ),
+    MieleSensorDescription(
+        key="end_time",
+        translation_key="end_time",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=_end_time,
+        hysteresis=timedelta(seconds=60),
+    ),
+    MieleSensorDescription(
+        key="start_time",
+        translation_key="start_time",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=_start_time,
+        hysteresis=timedelta(seconds=60),
+    ),
+    MieleSensorDescription(
+        key="progress",
+        translation_key="progress",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=_progress,
+        attrs_fn=lambda d: d.tracker.attributes(d.state, dt_util.utcnow()),
+    ),
+    MieleSensorDescription(
+        key="cycle_start",
+        translation_key="cycle_start",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=_cycle_start,
+        attrs_fn=lambda d: {
+            "start_source": d.tracker.active["start_source"] if d.tracker.active else None
+        },
+    ),
+    MieleSensorDescription(
+        key="spin_speed",
+        translation_key="spin_speed",
+        native_unit_of_measurement="rpm",
+        value_fn=lambda d: d.state.spin_speed,
+        types=SPIN_TYPES,
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    MieleSensorDescription(
+        key="drying_step",
+        translation_key="drying_step",
+        value_fn=lambda d: d.state.drying_step,
+        types=DRYING_TYPES,
+        entity_category=EntityCategory.DIAGNOSTIC,
+    ),
+    MieleSensorDescription(
+        key="last_cycle_program",
+        translation_key="last_cycle_program",
+        value_fn=lambda d: _last(d, "program"),
+        attrs_fn=lambda d: {
+            "program_id": _last(d, "program_id"),
+            "start_source": _last(d, "start_source"),
+            "end_source": _last(d, "end_source"),
+            "duration_minutes": _last(d, "duration_min"),
+            "history": [
+                {
+                    "program": i["program"],
+                    "start": i["start"].isoformat() if i.get("start") else None,
+                    "end": i["end"].isoformat() if i.get("end") else None,
+                    "duration_minutes": i.get("duration_min"),
+                    "water_l": i.get("water_l"),
+                    "energy_kwh": i.get("energy_kwh"),
+                }
+                for i in reversed(d.tracker.finished[-5:])
+            ],
+        },
+        types=LAST_USED_TYPES,
+    ),
+    MieleSensorDescription(
+        key="last_cycle_start",
+        translation_key="last_cycle_start",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=lambda d: _last(d, "start"),
+        types=LAST_USED_TYPES,
+    ),
+    MieleSensorDescription(
+        key="last_cycle_end",
+        translation_key="last_cycle_end",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=lambda d: _last(d, "end"),
+        types=LAST_USED_TYPES,
+    ),
+    MieleSensorDescription(
+        key="last_cycle_energy",
+        translation_key="last_cycle_energy",
+        device_class=SensorDeviceClass.ENERGY,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        suggested_display_precision=2,
+        value_fn=lambda d: _last(d, "energy_kwh"),
+        types=LAST_USED_TYPES,
+    ),
+    MieleSensorDescription(
+        key="last_cycle_water",
+        translation_key="last_cycle_water",
+        device_class=SensorDeviceClass.WATER,
+        native_unit_of_measurement=UnitOfVolume.LITERS,
+        suggested_display_precision=1,
+        value_fn=lambda d: _last(d, "water_l"),
+        types=WATER_TYPES,
+    ),
+)
+
+
+class MieleSensor(MieleEntity, SensorEntity):
+    entity_description: MieleSensorDescription
+
+    def __init__(
+        self,
+        coordinator: MieleCoordinator,
+        fab: str,
+        description: MieleSensorDescription,
+    ) -> None:
+        super().__init__(coordinator, fab, description.key)
+        self.entity_description = description
+        self._last_ts: datetime | None = None
+
+    @property
+    def native_value(self) -> Any:
+        value = self.entity_description.value_fn(self.device)
+        if self.entity_description.key == "last_cycle_program":
+            value = self.coordinator.program_label(_last(self.device, "program_id"), value)
+        hyst = self.entity_description.hysteresis
+        if hyst is not None and isinstance(value, datetime):
+            if self._last_ts is not None and abs(value - self._last_ts) <= hyst:
+                return self._last_ts
+            self._last_ts = value
+        elif hyst is not None:
+            self._last_ts = None
+        return value
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        fn = self.entity_description.attrs_fn
+        return fn(self.device) if fn else None
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: MieleConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    def factory(coordinator: MieleCoordinator, dev: MieleDevice) -> list[MieleSensor]:
+        return [
+            MieleSensor(coordinator, dev.fab, desc)
+            for desc in SENSORS
+            if desc.types is None or dev.type_raw in desc.types
+        ]
+
+    async_add_for_devices(hass, entry, async_add_entities, factory)

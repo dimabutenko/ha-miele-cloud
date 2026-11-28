@@ -1,0 +1,313 @@
+"""Data coordinator: SSE push, a slow fallback poll and persisted cycle history."""
+
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+import logging
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers.storage import Store
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
+
+from .api import MieleApi, MieleApiError, MieleAuthError
+from .const import (
+    DOMAIN,
+    LAST_USED_DELAY_SECONDS,
+    LAST_USED_REFRESH_MINUTES,
+    LAST_USED_TYPES,
+    POLL_INTERVAL_MINUTES,
+)
+from .model import CycleTracker, DeviceState, learn_names, parse_last_used, parse_state
+
+_LOGGER = logging.getLogger(__name__)
+
+type MieleConfigEntry = ConfigEntry[MieleCoordinator]
+
+STORE_VERSION = 1
+SAVE_DELAY_SECONDS = 30
+
+
+@dataclass
+class MieleDevice:
+    fab: str
+    ident: dict[str, Any]
+    state: DeviceState
+    tracker: CycleTracker
+    actions: dict[str, Any] = field(default_factory=dict)
+    last_used_at: datetime | None = None
+    updated_at: datetime = field(default_factory=dt_util.utcnow)
+
+    @property
+    def type_raw(self) -> int | None:
+        return (self.ident.get("type") or {}).get("value_raw")
+
+    @property
+    def type_name(self) -> str:
+        return (self.ident.get("type") or {}).get("value_localized") or "Appliance"
+
+    @property
+    def tech_type(self) -> str | None:
+        return (self.ident.get("deviceIdentLabel") or {}).get("techType")
+
+    @property
+    def name(self) -> str:
+        return self.ident.get("deviceName") or self.type_name
+
+
+class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
+    config_entry: MieleConfigEntry
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry: MieleConfigEntry,
+        api: MieleApi,
+        language: str | None,
+    ) -> None:
+        super().__init__(
+            hass,
+            _LOGGER,
+            name=DOMAIN,
+            config_entry=entry,
+            update_interval=timedelta(minutes=POLL_INTERVAL_MINUTES),
+        )
+        self.api = api
+        self.language = language  # None = English (what the stream delivers)
+        self.devices: dict[str, MieleDevice] = {}
+        self._store: Store[dict[str, Any]] = Store(
+            hass, STORE_VERSION, f"{DOMAIN}.{entry.entry_id}"
+        )
+        self._saved: dict[str, Any] = {}
+        self._names: dict[str, dict[int, str]] = {"program": {}, "phase": {}}
+        self._name_attempts: set[tuple[str, int]] = set()
+        self._name_tasks: dict[str, asyncio.Task] = {}
+        self._consent_warned = False
+        self._last_used_tasks: dict[str, asyncio.Task] = {}
+
+    # ----------------------------------------------------------------- storage
+    async def async_load(self) -> None:
+        data = await self._store.async_load() or {}
+        self._saved = data.get("devices") or {}
+        if data.get("language") == self.language:
+            for kind in ("program", "phase"):
+                self._names[kind] = {
+                    int(k): v for k, v in ((data.get("names") or {}).get(kind) or {}).items()
+                }
+
+    def _dump(self) -> dict[str, Any]:
+        devices = dict(self._saved)
+        for fab, dev in self.devices.items():
+            devices[fab] = {"tracker": dev.tracker.to_dict()}
+        return {
+            "language": self.language,
+            "names": {k: {str(i): n for i, n in v.items()} for k, v in self._names.items()},
+            "devices": devices,
+        }
+
+    def _save_soon(self) -> None:
+        self._store.async_delay_save(self._dump, SAVE_DELAY_SECONDS)
+
+    async def async_save_now(self) -> None:
+        """Flush (called on unload / shutdown so `last_seen` is as fresh as possible)."""
+        await self._store.async_save(self._dump())
+
+    # ----------------------------------------------------------------- polling
+    async def _async_update_data(self) -> dict[str, MieleDevice]:
+        try:
+            raw = await self.api.get_devices()
+            self._apply_devices(raw, notify=False, localized=True)
+            for fab in list(self.devices):
+                try:
+                    self.devices[fab].actions = await self.api.get_actions(fab)
+                except MieleApiError as err:
+                    _LOGGER.debug("actions for %s: %s", fab, err)
+            await self._refresh_last_used(stale_only=True)
+        except MieleAuthError as err:
+            raise ConfigEntryAuthFailed(str(err)) from err
+        except MieleApiError as err:
+            raise UpdateFailed(str(err)) from err
+        return self.devices
+
+    # --------------------------------------------------------------------- SSE
+    async def run_events(self) -> None:
+        """Consume the event stream forever (run as a background task)."""
+        backoff = 5
+        while True:
+            try:
+                async for event, data in self.api.stream_events():
+                    backoff = 5
+                    self._handle_event(event, data)
+                continue  # planned recycle or server close: reconnect at once
+            except asyncio.CancelledError:
+                raise
+            except MieleAuthError:
+                _LOGGER.error("Miele authorization failed, starting reauth")
+                self.config_entry.async_start_reauth(self.hass)
+                return
+            except Exception as err:  # noqa: BLE001 - keep the stream alive
+                _LOGGER.warning("Miele event stream dropped: %s (retry in %ss)", err, backoff)
+            await asyncio.sleep(backoff)
+            backoff = min(backoff * 2, 300)
+
+    def _heartbeat(self) -> None:
+        now = dt_util.utcnow()
+        for dev in self.devices.values():
+            dev.tracker.touch(now)
+
+    def _handle_event(self, event: str, data: Any) -> None:
+        self._heartbeat()  # ping or data: we were listening
+        if not isinstance(data, dict):
+            return
+        if event == "devices":
+            self._apply_devices(data, notify=True, localized=False)
+        elif event == "actions":
+            for fab, actions in data.items():
+                if fab in self.devices and isinstance(actions, dict):
+                    self.devices[fab].actions = actions
+            self.async_set_updated_data(self.devices)
+
+    # ------------------------------------------------------------------- merge
+    def _apply_devices(self, raw: dict[str, Any], *, notify: bool, localized: bool) -> None:
+        now = dt_util.utcnow()
+        dirty = False
+        for fab, value in raw.items():
+            if not isinstance(value, dict):
+                continue
+            if localized and self.language:
+                self._learn(value.get("state"))
+            state = self._localize(fab, parse_state(value.get("state")))
+            dev = self.devices.get(fab)
+            if dev is None:
+                dev = MieleDevice(
+                    fab=fab,
+                    ident=value.get("ident") or {},
+                    state=state,
+                    tracker=CycleTracker((self._saved.get(fab) or {}).get("tracker")),
+                )
+                self.devices[fab] = dev
+            else:
+                if value.get("ident"):
+                    dev.ident = value["ident"]
+                was_running = dev.state.status_raw == 5
+                dev.state = state
+                if was_running and state.status_raw != 5 and dev.type_raw in LAST_USED_TYPES:
+                    self._schedule_last_used(fab)
+            dev.updated_at = now
+            dev.tracker.touch(now)
+            dirty |= dev.tracker.update(state, now)
+        if dirty:
+            self._save_soon()
+        if notify:
+            self.async_set_updated_data(self.devices)
+
+    # ---------------------------------------------------------- localisation
+    def _localize(self, fab: str, state: DeviceState) -> DeviceState:
+        """Swap the English names of the stream for the configured language."""
+        if not self.language:
+            return state
+        prog = self._names["program"].get(state.program_id or -1)
+        phase = self._names["phase"].get(state.phase_raw or -1)
+        if (state.program_id and prog is None) or (state.phase_raw and phase is None):
+            self._queue_names(fab)
+        return dataclasses.replace(
+            state, program=prog or state.program, phase=phase or state.phase
+        )
+
+    def _learn(self, raw_state: dict[str, Any] | None) -> None:
+        prog, phase = learn_names(raw_state)
+        if prog:
+            self._names["program"][prog[0]] = prog[1]
+        if phase:
+            self._names["phase"][phase[0]] = phase[1]
+
+    def program_label(self, program_id: int | None, fallback: str | None) -> str | None:
+        if self.language and program_id:
+            return self._names["program"].get(program_id) or fallback
+        return fallback
+
+    def _queue_names(self, fab: str) -> None:
+        """Fetch the current state once in the configured language to learn new names."""
+        dev = self.devices.get(fab)
+        if dev is None:
+            return
+        attempt = {
+            ("program", dev.state.program_id or 0),
+            ("phase", dev.state.phase_raw or 0),
+        }
+        if attempt <= self._name_attempts:
+            return  # already asked for exactly these ids; do not hammer the API
+        task = self._name_tasks.get(fab)
+        if task and not task.done():
+            return
+        self._name_attempts |= attempt
+
+        async def _fetch() -> None:
+            try:
+                self._learn(await self.api.get_state(fab))
+            except (MieleApiError, MieleAuthError) as err:
+                _LOGGER.debug("names for %s: %s", fab, err)
+                return
+            dev = self.devices.get(fab)
+            if dev is not None:
+                dev.state = self._localize(fab, dev.state)
+            self._save_soon()
+            self.async_set_updated_data(self.devices)
+
+        self._name_tasks[fab] = self.config_entry.async_create_background_task(
+            self.hass, _fetch(), f"{DOMAIN}_names_{fab}"
+        )
+
+    # -------------------------------------------------------------- last used
+    def _schedule_last_used(self, fab: str) -> None:
+        task = self._last_used_tasks.get(fab)
+        if task and not task.done():
+            task.cancel()
+
+        async def _later() -> None:
+            await asyncio.sleep(LAST_USED_DELAY_SECONDS)
+            await self._fetch_last_used(fab)
+            self.async_set_updated_data(self.devices)
+
+        self._last_used_tasks[fab] = self.config_entry.async_create_background_task(
+            self.hass, _later(), f"{DOMAIN}_last_used_{fab}"
+        )
+
+    async def _refresh_last_used(self, *, stale_only: bool) -> None:
+        now = dt_util.utcnow()
+        for fab, dev in self.devices.items():
+            if dev.type_raw not in LAST_USED_TYPES:
+                continue
+            if (
+                stale_only
+                and dev.last_used_at
+                and now - dev.last_used_at < timedelta(minutes=LAST_USED_REFRESH_MINUTES)
+            ):
+                continue
+            await self._fetch_last_used(fab)
+
+    async def _fetch_last_used(self, fab: str) -> None:
+        dev = self.devices.get(fab)
+        if dev is None:
+            return
+        try:
+            raw = await self.api.get_last_used(fab)
+        except MieleApiError as err:
+            if err.status == 403 and not self._consent_warned:
+                self._consent_warned = True
+                _LOGGER.warning(
+                    "Miele refuses cycle history: grant the appliance statistics consent in the Miele app"
+                )
+            else:
+                _LOGGER.debug("lastUsedPrograms for %s: %s", fab, err)
+            dev.last_used_at = dt_util.utcnow()
+            return
+        dev.last_used_at = dt_util.utcnow()
+        if dev.tracker.reconcile(parse_last_used(raw)):
+            self._save_soon()

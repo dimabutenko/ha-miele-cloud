@@ -1,0 +1,54 @@
+"""Miele Cloud: Miele 3rd party API with SSE push updates."""
+
+from __future__ import annotations
+
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
+from homeassistant.core import Event, HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.helpers import config_entry_oauth2_flow
+
+from .api import MieleApi
+from .const import CONF_LANGUAGE, DEFAULT_LANGUAGE, DOMAIN
+from .coordinator import MieleConfigEntry, MieleCoordinator
+
+PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.BUTTON]
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: MieleConfigEntry) -> bool:
+    try:
+        implementation = (
+            await config_entry_oauth2_flow.async_get_config_entry_implementation(hass, entry)
+        )
+    except config_entry_oauth2_flow.ImplementationUnavailableError as err:
+        raise ConfigEntryNotReady("OAuth2 implementation unavailable") from err
+    except ValueError as err:
+        raise ConfigEntryAuthFailed("Application credentials are missing") from err
+
+    language = entry.options.get(CONF_LANGUAGE, DEFAULT_LANGUAGE)
+    language = None if language == DEFAULT_LANGUAGE else language  # the stream is English
+
+    session = config_entry_oauth2_flow.OAuth2Session(hass, entry, implementation)
+    coordinator = MieleCoordinator(hass, entry, MieleApi(hass, session, language), language)
+    await coordinator.async_load()
+    await coordinator.async_config_entry_first_refresh()
+    entry.runtime_data = coordinator
+
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    entry.async_create_background_task(hass, coordinator.run_events(), f"{DOMAIN}_events")
+
+    async def _flush(_: Event | None = None) -> None:
+        await coordinator.async_save_now()
+
+    # Persist `last_seen` and the active cycle when Home Assistant stops or the entry unloads.
+    entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _flush))
+    entry.async_on_unload(_flush)
+    entry.async_on_unload(entry.add_update_listener(_options_updated))
+    return True
+
+
+async def _options_updated(hass: HomeAssistant, entry: MieleConfigEntry) -> None:
+    await hass.config_entries.async_reload(entry.entry_id)
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: MieleConfigEntry) -> bool:
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)

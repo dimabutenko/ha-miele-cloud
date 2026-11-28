@@ -103,9 +103,6 @@
       "last_cycle_duration": {
         "name": "Last cycle duration"
       },
-      "cycles_total": {
-        "name": "Cycles total"
-      },
       "runtime_total": {
         "name": "Running time total"
       },
@@ -114,6 +111,12 @@
       },
       "water_total": {
         "name": "Water total"
+      },
+      "twindos_1_level": {
+        "name": "TwinDos 1 level"
+      },
+      "twindos_2_level": {
+        "name": "TwinDos 2 level"
       }
     },
     "binary_sensor": {
@@ -167,6 +170,17 @@
             }
           }
         }
+      }
+    },
+    "number": {
+      "initial_runtime": {
+        "name": "Initial running time"
+      },
+      "initial_energy": {
+        "name": "Initial energy"
+      },
+      "initial_water": {
+        "name": "Initial water"
       }
     }
   },

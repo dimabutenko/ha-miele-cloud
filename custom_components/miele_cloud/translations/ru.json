@@ -103,9 +103,6 @@
       "last_cycle_duration": {
         "name": "Длительность последнего цикла"
       },
-      "cycles_total": {
-        "name": "Циклов всего"
-      },
       "runtime_total": {
         "name": "Время работы всего"
       },
@@ -114,6 +111,12 @@
       },
       "water_total": {
         "name": "Вода всего"
+      },
+      "twindos_1_level": {
+        "name": "TwinDos 1, уровень"
+      },
+      "twindos_2_level": {
+        "name": "TwinDos 2, уровень"
       }
     },
     "binary_sensor": {
@@ -167,6 +170,17 @@
             }
           }
         }
+      }
+    },
+    "number": {
+      "initial_runtime": {
+        "name": "Начальное время работы"
+      },
+      "initial_energy": {
+        "name": "Начальная энергия"
+      },
+      "initial_water": {
+        "name": "Начальный расход воды"
       }
     }
   },

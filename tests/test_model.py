@@ -373,7 +373,7 @@ def test_events_for_a_finished_cycle_and_its_data():
     (kind, payload), = tr.pop_events()
     assert kind == "cycle_finished" and payload["program"] == "Delicates" and payload["duration_minutes"] == 60.0
     assert payload["program_key"] == "delicates" or payload["program_key"] is None
-    assert payload["cycles_total"] == 1 and payload["started_at"] and payload["ended_at"]
+    assert payload["started_at"] and payload["ended_at"] and "cycles_total" not in payload
     json.dumps(payload)  # event attributes must be JSON-serialisable
     assert tr.pop_events() == []
     tr.reconcile([_server(10022, 0, 60, water=12.0, energy=0.2, name="Delicates")], now=mins(61))
@@ -390,6 +390,35 @@ def test_no_events_for_old_cycles_on_the_first_start():
     kinds = [(k, p["program"]) for k, p in tr.pop_events()]
     assert kinds == [("cycle_data_ready", "Express 20")]  # only the one from the last 6 hours
     assert tr.totals["cycles"] == 2  # but both are counted and in the ledger
+
+
+def test_short_server_entries_are_not_merged_into_real_cycles():
+    """Real data: the cloud has a 14 s entry (50.88 L) right next to the real 2 h wash."""
+    tr = model.CycleTracker()
+    real = {"program_id": 10047, "program": "Bed Linens", "start": mins(2), "end": mins(137), "water_l": 32.72, "energy_kwh": 0.32}
+    blip = {"program_id": 10047, "program": "Bed Linens", "start": mins(0.5), "end": mins(0.75), "water_l": 50.88, "energy_kwh": 0.55}
+    tr.reconcile([real, blip])
+    assert len(tr.finished) == 1 and tr.finished[0]["water_l"] == 32.72
+    assert tr.totals == {"cycles": 1, "runtime_min": 135.0, "energy_kwh": 0.32, "water_l": 32.72}
+    # also when the real cycle was recorded by us first
+    tr2 = model.CycleTracker()
+    _run_cycle(tr2, 2, 135)
+    tr2.reconcile([real, blip])
+    assert len(tr2.finished) == 1 and tr2.finished[0]["start"] == mins(2) and tr2.totals["water_l"] == 32.72
+
+
+def test_old_storage_with_a_merged_blip_is_rebuilt():
+    bad = {"finished": [
+        {"program_id": 10047, "program": "Bed Linens", "start": mins(0.5).isoformat(), "end": mins(0.75).isoformat(),
+         "duration_min": 0.2, "water_l": 50.88, "energy_kwh": 0.55, "end_source": "server", "start_source": "server"},
+        {"program_id": 10029, "program": "Express 20", "start": mins(300).isoformat(), "end": mins(330).isoformat(),
+         "duration_min": 30.0, "water_l": 6.89, "energy_kwh": 0.1, "end_source": "server", "start_source": "server"},
+    ], "totals": {"cycles": 2, "runtime_min": 30.2, "energy_kwh": 0.65, "water_l": 57.77}, "ledger": {"cycles": {"x": 2.0}}}
+    tr = model.CycleTracker(bad)
+    assert len(tr.finished) == 1 and tr.totals == {"cycles": 1, "runtime_min": 30.0, "energy_kwh": 0.1, "water_l": 6.89}
+    assert sum(tr.ledger["water_l"].values()) == 6.89 and "x" not in tr.ledger["cycles"]
+    again = model.CycleTracker(json.loads(json.dumps(tr.to_dict())))
+    assert again.totals == tr.totals  # a current-version storage is taken as it is
 
 
 for name, fn in list(globals().items()):

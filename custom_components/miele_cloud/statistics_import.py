@@ -7,7 +7,7 @@ statistics, bucketed by the hour each cycle *ended*, from a ledger the tracker k
 idempotent: the whole ledger is written again whenever it changes, rows with the same start are
 overwritten.
 
-Statistic ids: `miele_cloud:<serial>_cycles|runtime|energy|water`. Use them in a statistics graph
+Statistic ids: `miele_cloud:<serial>_runtime|energy|water`. Use them in a statistics graph
 or in the Energy dashboard (individual devices) next to or instead of the `*_total` sensors.
 """
 
@@ -23,12 +23,11 @@ from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
-# ledger metric -> (id suffix, label, unit, unit class, factor from the ledger unit)
-METRICS: dict[str, tuple[str, str, str, str | None, float]] = {
-    "cycles": ("cycles", "Cycles", "cycles", None, 1.0),
-    "runtime_min": ("runtime", "Running time", "h", "duration", 1 / 60),
-    "energy_kwh": ("energy", "Energy", "kWh", "energy", 1.0),
-    "water_l": ("water", "Water", "L", "volume", 1.0),
+# ledger metric -> (id suffix, label, unit, unit class, factor from the ledger unit, offset key)
+METRICS: dict[str, tuple[str, str, str, str | None, float, str]] = {
+    "runtime_min": ("runtime", "Running time", "h", "duration", 1 / 60, "runtime_h"),
+    "energy_kwh": ("energy", "Energy", "kWh", "energy", 1.0, "energy_kwh"),
+    "water_l": ("water", "Water", "L", "volume", 1.0, "water_l"),
 }
 
 
@@ -37,7 +36,7 @@ def statistic_id(serial: str, metric: str) -> str:
 
 
 def cumulative_rows(hours: dict[str, float], factor: float) -> list[tuple[datetime, float]]:
-    """Hour buckets -> (hour start, cumulative sum), oldest first."""
+    """Hour buckets -> (hour start, cumulative consumption), oldest first."""
     rows: list[tuple[datetime, float]] = []
     total = 0.0
     for iso in sorted(hours):
@@ -47,20 +46,28 @@ def cumulative_rows(hours: dict[str, float], factor: float) -> list[tuple[dateti
 
 
 def async_import_statistics(
-    hass: HomeAssistant, serial: str, device_name: str, ledger: dict[str, dict[str, float]]
+    hass: HomeAssistant,
+    serial: str,
+    device_name: str,
+    ledger: dict[str, dict[str, float]],
+    offsets: dict[str, float] | None = None,
 ) -> None:
+    """`sum` is what was consumed since the integration was set up; `state` is the meter
+    reading, i.e. the same plus the initial value entered for the appliance."""
     try:
         from homeassistant.components.recorder.models import StatisticData, StatisticMetaData
         from homeassistant.components.recorder.statistics import async_add_external_statistics
     except ImportError:  # no recorder: nothing to write to
         return
 
-    for metric, (_, label, unit, unit_class, factor) in METRICS.items():
+    offsets = offsets or {}
+    for metric, (_, label, unit, unit_class, factor, offset_key) in METRICS.items():
         hours = ledger.get(metric)
         if not hours:
             continue
+        initial = float(offsets.get(offset_key) or 0.0)
         rows = [
-            StatisticData(start=start, state=total, sum=total)
+            StatisticData(start=start, state=round(initial + total, 3), sum=total)
             for start, total in cumulative_rows(hours, factor)
         ]
         meta: Any = StatisticMetaData(

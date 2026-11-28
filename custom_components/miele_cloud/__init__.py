@@ -11,7 +11,7 @@ from .api import MieleApi
 from .const import CONF_LANGUAGE, DEFAULT_LANGUAGE, DOMAIN
 from .coordinator import MieleConfigEntry, MieleCoordinator
 
-PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.BUTTON, Platform.EVENT]
+PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.BUTTON, Platform.EVENT, Platform.NUMBER]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: MieleConfigEntry) -> bool:

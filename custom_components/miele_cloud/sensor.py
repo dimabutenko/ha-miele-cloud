@@ -67,7 +67,16 @@ def _total(dev: MieleDevice, key: str) -> Any:
 
 
 def _runtime_hours(dev: MieleDevice) -> float:
-    return round(dev.tracker.totals["runtime_min"] / 60, 2)
+    """What the integration counted plus the initial value typed in."""
+    return round(dev.tracker.totals["runtime_min"] / 60 + dev.offsets.get("runtime_h", 0.0), 2)
+
+
+def _consumption_total(dev: MieleDevice, key: str, offset_key: str) -> float | None:
+    counted = dev.tracker.totals.get(key)
+    offset = dev.offsets.get(offset_key, 0.0)
+    if counted is None and not offset:
+        return None  # nothing known: unknown, not 0
+    return round((counted or 0.0) + offset, 3)
 
 
 def _cycle_stats(dev: MieleDevice) -> dict[str, Any]:
@@ -246,15 +255,6 @@ SENSORS: tuple[MieleSensorDescription, ...] = (
     # a statistics graph with `change` per 5 minutes / hour / day shows what each cycle used,
     # and the Energy dashboard can take `energy_total` as an individual device.
     MieleSensorDescription(
-        key="cycles_total",
-        translation_key="cycles_total",
-        native_unit_of_measurement="cycles",
-        state_class=SensorStateClass.TOTAL_INCREASING,
-        value_fn=lambda d: _total(d, "cycles"),
-        attrs_fn=_cycle_stats,
-        types=LAST_USED_TYPES,
-    ),
-    MieleSensorDescription(
         key="runtime_total",
         translation_key="runtime_total",
         device_class=SensorDeviceClass.DURATION,
@@ -262,6 +262,7 @@ SENSORS: tuple[MieleSensorDescription, ...] = (
         state_class=SensorStateClass.TOTAL_INCREASING,
         suggested_display_precision=1,
         value_fn=_runtime_hours,
+        attrs_fn=_cycle_stats,
         types=LAST_USED_TYPES,
     ),
     MieleSensorDescription(
@@ -271,8 +272,8 @@ SENSORS: tuple[MieleSensorDescription, ...] = (
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         state_class=SensorStateClass.TOTAL_INCREASING,
         suggested_display_precision=2,
-        value_fn=lambda d: _total(d, "energy_kwh"),
-        types=LAST_USED_TYPES,
+        value_fn=lambda d: _consumption_total(d, "energy_kwh", "energy_kwh"),
+        types=WATER_TYPES,  # the machines that report consumption
     ),
     MieleSensorDescription(
         key="water_total",
@@ -281,8 +282,28 @@ SENSORS: tuple[MieleSensorDescription, ...] = (
         native_unit_of_measurement=UnitOfVolume.LITERS,
         state_class=SensorStateClass.TOTAL_INCREASING,
         suggested_display_precision=1,
-        value_fn=lambda d: _total(d, "water_l"),
+        value_fn=lambda d: _consumption_total(d, "water_l", "water_l"),
         types=WATER_TYPES,
+    ),
+    # TwinDos bottles: the API gives only the fill level (a percentage), no dose per wash.
+    # Off by default: the WQ1000 reports nothing for them (null).
+    MieleSensorDescription(
+        key="twindos_1_level",
+        translation_key="twindos_1_level",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_registry_enabled_default=False,
+        value_fn=lambda d: d.filling.get("twinDosContainer1FillingLevel"),
+        types=SPIN_TYPES,
+    ),
+    MieleSensorDescription(
+        key="twindos_2_level",
+        translation_key="twindos_2_level",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_registry_enabled_default=False,
+        value_fn=lambda d: d.filling.get("twinDosContainer2FillingLevel"),
+        types=SPIN_TYPES,
     ),
 )
 

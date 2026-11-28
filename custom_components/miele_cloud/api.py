@@ -99,6 +99,9 @@ class MieleApi:
             "GET", f"/devices/{device_id}/lastUsedPrograms", params=self._lang
         )
 
+    async def get_filling_levels(self, device_id: str) -> dict[str, Any]:
+        return await self._request("GET", f"/devices/{device_id}/fillingLevels")
+
     async def get_programs(self, device_id: str) -> list[dict[str, Any]]:
         return await self._request("GET", f"/devices/{device_id}/programs")
 

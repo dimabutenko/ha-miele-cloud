@@ -35,6 +35,7 @@ STATUS_END = 7
 CYCLE_STATUSES = {5, 6, 9, 11}
 WAITING_STATUSES = {3, 4}
 
+TOTALS_VERSION = 2  # bump to rebuild totals and ledger from the history on the next load
 MAX_FINISHED = 60
 MAX_PHASES = 40
 MAX_ADJUSTMENTS = 20
@@ -237,6 +238,14 @@ class CycleTracker:
         # Lifetime counters for total_increasing sensors. `None` for energy/water until the
         # cloud delivers the first value (dryers get none), so such a sensor stays unknown
         # instead of showing a meaningless 0.
+        if data.get("totals_version") != TOTALS_VERSION:
+            # Counters of an older version may contain bookings of what are not cycles (entries of a
+            # few seconds merged into real cycles): drop those records and count again.
+            self.finished = [
+                r for r in self.finished
+                if r.get("duration_min") is None or r["duration_min"] >= MIN_CYCLE_MINUTES
+            ]
+            data = {k: v for k, v in data.items() if k not in ("totals", "ledger")}
         self.totals: dict[str, Any] = data.get("totals") or self._backfill_totals()
         # What was consumed, hour by hour (UTC hour start -> amount): the source of the long-term
         # statistics imported into Home Assistant with the real time of each cycle. Kept
@@ -255,6 +264,7 @@ class CycleTracker:
                 "last_seen": self.last_seen,
                 "planned_start": self.planned_start,
                 "totals": self.totals,
+                "totals_version": TOTALS_VERSION,
                 "ledger": self.ledger,
             }
         )
@@ -328,7 +338,6 @@ class CycleTracker:
             "extensions": rec.get("extensions"),
             "energy_kwh": rec.get("energy_kwh"),
             "water_l": rec.get("water_l"),
-            "cycles_total": self.totals["cycles"],
             "phases": [
                 {"phase": p.get("name") or p.get("phase"), "at": iso(p.get("at"))}
                 for p in (rec.get("phases") or [])
@@ -594,6 +603,10 @@ class CycleTracker:
         for it in items:
             start, end = it["start"], it["end"]
             if start is None or end is None:
+                continue
+            # The cloud keeps entries of a few seconds (with consumption values of a whole wash).
+            # They are not cycles and must not be matched with, or merged into, a real one.
+            if (end - start).total_seconds() / 60 < MIN_CYCLE_MINUTES:
                 continue
             rec = None
             for r in self.finished:

@@ -19,6 +19,7 @@ from homeassistant.util import dt as dt_util
 
 from .api import MieleApi, MieleApiError, MieleAuthError
 from .const import (
+    SPIN_TYPES,
     DOMAIN,
     LAST_USED_DELAY_SECONDS,
     LAST_USED_REFRESH_MINUTES,
@@ -43,6 +44,10 @@ class MieleDevice:
     state: DeviceState
     tracker: CycleTracker
     actions: dict[str, Any] = field(default_factory=dict)
+    # Initial values typed in by the user (what the appliance had already counted when the
+    # integration was set up): runtime_h, energy_kwh, water_l.
+    offsets: dict[str, float] = field(default_factory=dict)
+    filling: dict[str, Any] = field(default_factory=dict)
     last_used_at: datetime | None = None
     updated_at: datetime = field(default_factory=dt_util.utcnow)
 
@@ -87,6 +92,7 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
             hass, STORE_VERSION, f"{DOMAIN}.{entry.entry_id}"
         )
         self._saved: dict[str, Any] = {}
+        self._saved_offsets: dict[str, dict[str, float]] = {}
         self._names: dict[str, dict[int, str]] = {"program": {}, "phase": {}}
         self._name_attempts: set[tuple[str, int]] = set()
         self._name_tasks: dict[str, asyncio.Task] = {}
@@ -112,13 +118,24 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
                 callback(event_type, payload)
         if dev.tracker.ledger_dirty:
             dev.tracker.ledger_dirty = False
-            async_import_statistics(self.hass, dev.fab, dev.name, dev.tracker.ledger)
+            async_import_statistics(self.hass, dev.fab, dev.name, dev.tracker.ledger, dev.offsets)
             self._save_soon()
+
+    def set_offset(self, fab: str, key: str, value: float) -> None:
+        """An initial value was typed in: the totals and the statistics follow."""
+        dev = self.devices.get(fab)
+        if dev is None:
+            return
+        dev.offsets[key] = round(float(value), 3)
+        dev.tracker.ledger_dirty = True
+        self._after_tracker(dev)
+        self.async_set_updated_data(self.devices)
 
     # ----------------------------------------------------------------- storage
     async def async_load(self) -> None:
         data = await self._store.async_load() or {}
         self._saved = data.get("devices") or {}
+        self._saved_offsets = data.get("offsets") or {}
         if data.get("language") == self.language:
             for kind in ("program", "phase"):
                 self._names[kind] = {
@@ -129,10 +146,14 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
         devices = dict(self._saved)
         for fab, dev in self.devices.items():
             devices[fab] = {"tracker": dev.tracker.to_dict()}
+        offsets = dict(self._saved_offsets)
+        for fab, dev in self.devices.items():
+            offsets[fab] = dev.offsets
         return {
             "language": self.language,
             "names": {k: {str(i): n for i, n in v.items()} for k, v in self._names.items()},
             "devices": devices,
+            "offsets": offsets,
         }
 
     def _save_soon(self) -> None:
@@ -214,6 +235,7 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
                     ident=value.get("ident") or {},
                     state=state,
                     tracker=CycleTracker((self._saved.get(fab) or {}).get("tracker")),
+                    offsets=dict(self._saved_offsets.get(fab) or {}),
                 )
                 self.devices[fab] = dev
             else:
@@ -337,3 +359,8 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
         if dev.tracker.reconcile(parse_last_used(raw), now=dt_util.utcnow()):
             self._save_soon()
         self._after_tracker(dev)
+        if dev.type_raw in SPIN_TYPES:
+            try:
+                dev.filling = await self.api.get_filling_levels(fab) or {}
+            except MieleApiError as err:
+                _LOGGER.debug("fillingLevels for %s: %s", fab, err)

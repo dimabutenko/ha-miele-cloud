@@ -16,7 +16,7 @@ Own OAuth application, no Nabu Casa account linking needed.
 | Progress, Cycle start | estimated, see below |
 | Spin speed (washer), Drying level (dryer) | diagnostic |
 | Last cycle: program, start, end, duration, energy, water | own history merged with `lastUsedPrograms`, last 5 cycles in attributes |
-| Statistics: cycles, running time, energy, water (totals) | lifetime counters for statistics graphs and the Energy dashboard, see below |
+| Totals: running time, energy, water (+ initial values) | lifetime counters for statistics graphs and the Energy dashboard, see below |
 | Cycle (event entity) | one event per finished cycle with all its details, see below |
 | Door, Failure, Notification, Remote control, Mobile start | binary sensors |
 | Start, Stop, Pause, Power on, Power off | buttons, available only when the API offers the action |
@@ -43,37 +43,47 @@ new generation. So the integration keeps its own record (persisted in `.storage`
   unknown instead of wrong.
 - If Home Assistant was down while a cycle ended, the end is taken from the last known prediction.
 
-## Statistics: per cycle and in total
+## Statistics, totals and history
 
 Per appliance there are lifetime counters (`total_increasing`, so Home Assistant keeps long-term statistics for them):
 
 | Entity | Unit | Notes |
 |---|---|---|
-| Cycles total | cycles | attributes: averages, and the same per program (count, average minutes, energy, water) |
-| Running time total | h | |
-| Energy total | kWh | feeds the Energy dashboard (add it as an individual device) |
+| Running time total | h | attributes: averages over the recorded cycles and the same per program (count, average minutes, energy, water) |
+| Energy total | kWh | washers and dishwashers; feeds the Energy dashboard (add it as an individual device) |
 | Water total | L | washers and dishwashers |
 
 and the figures of the last cycle: *Last cycle program, start, end, duration, energy, water* (the last five cycles are in
 the attributes).
 
-**Only the washer reports consumption.** For the TQ1000 dryer the cloud history is empty, so it has the cycle count and
-the running time, while its energy and water totals stay *unknown* (and fill in on their own if Miele ever starts
-delivering them). Consumption values are calculated by the appliance, not measured.
+**Only the washer reports consumption.** The cloud keeps no history for the TQ1000 dryer, so the dryer has the running time
+only. Consumption values are calculated by the appliance, not measured.
+
+### Initial values: the counters of the appliance itself
+
+The cloud API does not tell the lifetime figures that the appliance shows in its own menu (operating hours, total energy,
+total water). Type them in once, and the totals continue from there instead of from zero: each appliance has the entities
+*Initial running time* (all), *Initial energy* and *Initial water* (washers, dishwashers) in its configuration section.
+The total = the initial value + what the integration has counted since. (Not for the dryer's energy: the cloud gives no
+increments for it, so the number would stay stuck.) Changing an initial value lowers or raises the total at once, so set it
+once, right after the setup.
+
+The running time is the program time (start to the end of the program); the appliance's own "operating hours" may count
+slightly differently (for example the crease guard of a dryer), so expect a small difference.
 
 ### What is kept in Home Assistant's history
 
 | What | Where | How long |
 |---|---|---|
 | `*_total` sensors, progress, last cycle duration | long-term statistics (state class) | forever |
-| **External statistics** `miele_cloud:<serial>_cycles / runtime / energy / water` | long-term statistics, bucketed by the hour each cycle **ended** | forever |
+| **External statistics** `miele_cloud:<serial>_runtime / energy / water` | long-term statistics, bucketed by the hour each cycle **ended** | forever |
 | Cycle events (the *Cycle* entity), last-cycle sensors | recorder history and logbook | `purge_keep_days` of the recorder (10 by default; raise it if you want more) |
 
 The `*_total` sensors are recorded when their value changes, so a cycle the cloud reports late, or one that happened while
 Home Assistant was down, lands on the hour it was *noticed*. The **external statistics** fix that: the integration keeps an
-hour-by-hour ledger of what each cycle used and writes it with the real time of the cycle (also the five cycles the cloud
-still remembers when you first install the integration). Use them in the Energy dashboard (individual devices) or a
-statistics graph:
+hour-by-hour ledger of what each cycle used and writes it with the real time of the cycle (also the cycles the cloud still
+remembers when you first install the integration). Their `sum` is what was consumed since the setup, their `state` the
+meter reading including the initial value. Use them in the Energy dashboard (individual devices) or a statistics graph:
 
 ```yaml
 type: statistics-graph
@@ -88,11 +98,14 @@ entities:
 
 The serial number is in the device information; the statistic ids are listed in *Developer tools > Statistics*.
 
+For "this month" style counters, wrap a total in a *Utility meter* helper (monthly cycle). The counters never go down
+by themselves, so a later recalculation by the cloud can not be mistaken for a meter reset.
+
 ### The Cycle event
 
 Every appliance has a *Cycle* event entity. Its attributes hold the details of the cycle: program (and `program_key`),
 `started_at`, `ended_at`, `released_at`, `duration_minutes`, `start_source` / `end_source`, `first_estimate_minutes`,
-`extensions` (time the dryer added), `energy_kwh`, `water_l`, `cycles_total` and the phases with their times.
+`extensions` (time the dryer added), `energy_kwh`, `water_l` and the phases with their times.
 
 | Event | When |
 |---|---|
@@ -115,25 +128,14 @@ actions:
 ```
 
 Cycles the cloud still remembers at the first start are counted and put in the statistics, but no events are raised for them.
+The cloud also keeps entries of a few seconds (a glitch of the appliance, with the consumption of a whole wash); they are
+not cycles and are ignored.
 
-### A chart of every cycle from the sensors
+### TwinDos
 
-Without the external statistics, a statistics graph over the *change* of a `*_total` sensor also shows one bar per cycle (at the
-time the integration learned of it):
-
-```yaml
-type: statistics-graph
-chart_type: bar
-period: day
-days_to_show: 60
-stat_types: [change]
-entities:
-  - sensor.bathroom_miele_washing_machine_cycles_total
-  - sensor.bathroom_miele_tumble_dryer_cycles_total
-```
-
-For "this month" style counters, wrap a total in a *Utility meter* helper (monthly cycle). Counters never go down, so a
-later recalculation by the cloud can not be mistaken for a meter reset.
+The API gives only the **fill level** of the two TwinDos bottles in percent (`fillingLevels`), not the dose of each wash.
+The sensors *TwinDos 1 / 2 level* exist for washers and are disabled by default, because the WQ1000 returns nothing (`null`)
+for them. Enable them if your washer reports the levels; the consumption of a wash is then the drop of the level.
 
 ## Setup
 

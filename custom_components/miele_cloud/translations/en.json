@@ -174,13 +174,13 @@
     },
     "number": {
       "initial_runtime": {
-        "name": "Initial running time"
+        "name": "Appliance running time"
       },
       "initial_energy": {
-        "name": "Initial energy"
+        "name": "Appliance energy"
       },
       "initial_water": {
-        "name": "Initial water"
+        "name": "Appliance water"
       }
     }
   },

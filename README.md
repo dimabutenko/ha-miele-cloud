@@ -59,17 +59,21 @@ the attributes).
 **Only the washer reports consumption.** The cloud keeps no history for the TQ1000 dryer, so the dryer has the running time
 only. Consumption values are calculated by the appliance, not measured.
 
-### Initial values: the counters of the appliance itself
+### The appliance's own counters: type them in once
 
 The cloud API does not tell the lifetime figures that the appliance shows in its own menu (operating hours, total energy,
-total water). Type them in once, and the totals continue from there instead of from zero: each appliance has the entities
-*Initial running time* (all), *Initial energy* and *Initial water* (washers, dishwashers) in its configuration section.
-The total = the initial value + what the integration has counted since. (Not for the dryer's energy: the cloud gives no
-increments for it, so the number would stay stuck.) Changing an initial value lowers or raises the total at once, so set it
-once, right after the setup.
+total water). Type in **what the appliance shows now**, and the totals continue from there instead of from zero. Each
+appliance has the entities *Appliance running time* (all), *Appliance energy* and *Appliance water* (washers, dishwashers)
+in its configuration section (*Settings > Devices > the appliance*).
 
-The running time is the program time (start to the end of the program); the appliance's own "operating hours" may count
-slightly differently (for example the crease guard of a dryer), so expect a small difference.
+- Read the menu of the appliance and type the figures in, when the appliance is **not in the middle of a cycle**.
+- You do not have to subtract anything: the integration knows what it has already counted (including the cycles the cloud
+  remembered at the setup, which the appliance's figure already contains) and sets the offset itself, so that the total equals
+  your figure at that moment and grows from there.
+- Do it once. Typing a new figure later re-anchors the total (it can go down, which Home Assistant reads as a meter reset).
+- Not for the dryer's energy: the cloud gives no increments for it, so there is no total.
+- The running time is the program time (start to the end of the program); the appliance's own "operating hours" may count
+  slightly differently (for example the crease guard of a dryer), so expect a small difference over time.
 
 ### What is kept in Home Assistant's history
 

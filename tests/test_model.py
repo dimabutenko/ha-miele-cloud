@@ -421,6 +421,24 @@ def test_old_storage_with_a_merged_blip_is_rebuilt():
     assert again.totals == tr.totals  # a current-version storage is taken as it is
 
 
+def test_counted_makes_the_total_equal_the_typed_reading():
+    tr = model.CycleTracker()
+    # four cycles the cloud remembered at setup are already counted: 97.45 L, 1.11 kWh, 6.3 h
+    tr.reconcile([
+        _server(1, -2000, -1865, water=32.72, energy=0.32),
+        _server(2, -1500, -1433, water=16.01, energy=0.24, name="Darks"),
+        _server(3, -800, -768, water=6.89, energy=0.1, name="Express"),
+        _server(4, -300, -156, water=41.83, energy=0.45, name="Bed"),
+    ])
+    assert round(tr.counted("water_l"), 2) == 97.45 and round(tr.counted("energy_kwh"), 2) == 1.11
+    assert round(tr.counted("runtime_h"), 2) == round((135 + 67 + 32 + 144) / 60, 2)
+    # the menu of the appliance says 5000 L: the offset is what is missing, so the total shows 5000
+    offset = round(5000.0 - tr.counted("water_l"), 3)
+    assert round(tr.counted("water_l") + offset, 3) == 5000.0
+    # nothing counted yet (a dryer): the reading is the offset
+    assert model.CycleTracker().counted("energy_kwh") == 0.0 and model.CycleTracker().counted("runtime_h") == 0.0
+
+
 for name, fn in list(globals().items()):
     if name.startswith("test_"):
         fn()

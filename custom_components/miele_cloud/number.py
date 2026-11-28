@@ -22,8 +22,8 @@ class MieleNumberDescription(NumberEntityDescription):
     types: set[int]
 
 
-# The API has no lifetime figures, but the appliance shows them in its menu: type them in
-# once and the `*_total` sensors continue from there. Energy and water only where the cloud
+# The API has no lifetime figures, but the appliance shows them in its menu: type in what it
+# shows now (once) and the `*_total` sensors continue from there. Energy and water only where the cloud
 # reports consumption, otherwise the total would stay stuck at the typed-in value.
 NUMBERS: tuple[MieleNumberDescription, ...] = (
     MieleNumberDescription(
@@ -72,8 +72,8 @@ class MieleNumber(MieleEntity, NumberEntity):
         self.entity_description = description
 
     @property
-    def native_value(self) -> float:
-        return self.device.offsets.get(self.entity_description.offset_key, 0.0)
+    def native_value(self) -> float | None:
+        return self.device.readings.get(self.entity_description.offset_key)
 
     async def async_set_native_value(self, value: float) -> None:
         self.coordinator.set_offset(self._fab, self.entity_description.offset_key, value)

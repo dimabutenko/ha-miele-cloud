@@ -369,6 +369,14 @@ class CycleTracker:
                 self._ledger_add(key, rec.get("end"), value - counted)
                 rec[ckey] = value
 
+    def counted(self, offset_key: str) -> float:
+        """What has been counted so far, in the unit of the `offset_key`
+        (runtime_h / energy_kwh / water_l). The appliance's own reading minus this is the
+        offset that makes the total equal the reading."""
+        if offset_key == "runtime_h":
+            return self.totals["runtime_min"] / 60
+        return float(self.totals.get({"energy_kwh": "energy_kwh", "water_l": "water_l"}[offset_key]) or 0.0)
+
     def program_stats(self, limit: int = 12) -> dict[str, dict[str, Any]]:
         """Per program over the recorded cycles: count and averages."""
         groups: dict[str, list[dict[str, Any]]] = {}

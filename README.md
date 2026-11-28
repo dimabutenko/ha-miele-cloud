@@ -69,3 +69,7 @@ python -I tests/test_model.py
 ```
 
 `model.py` has no Home Assistant imports and holds the parsing and progress logic.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

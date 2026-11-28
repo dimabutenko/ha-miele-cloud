@@ -62,6 +62,19 @@ def _elapsed(dev: MieleDevice) -> float | None:
     return round(elapsed, 1) if elapsed is not None and dev.tracker.is_active else None
 
 
+def _total(dev: MieleDevice, key: str) -> Any:
+    return dev.tracker.totals.get(key)
+
+
+def _runtime_hours(dev: MieleDevice) -> float:
+    return round(dev.tracker.totals["runtime_min"] / 60, 2)
+
+
+def _cycle_stats(dev: MieleDevice) -> dict[str, Any]:
+    """Averages over the recorded cycles and the same per program (most used first)."""
+    return {**dev.tracker.averages(), "recorded_cycles": len(dev.tracker.finished), "by_program": dev.tracker.program_stats()}
+
+
 def _last(dev: MieleDevice, key: str) -> Any:
     return dev.tracker.finished[-1].get(key) if dev.tracker.finished else None
 
@@ -217,6 +230,58 @@ SENSORS: tuple[MieleSensorDescription, ...] = (
         native_unit_of_measurement=UnitOfVolume.LITERS,
         suggested_display_precision=1,
         value_fn=lambda d: _last(d, "water_l"),
+        types=WATER_TYPES,
+    ),
+    MieleSensorDescription(
+        key="last_cycle_duration",
+        translation_key="last_cycle_duration",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        value_fn=lambda d: _last(d, "duration_min"),
+        types=LAST_USED_TYPES,
+    ),
+    # Lifetime counters (total_increasing): they feed Home Assistant's long-term statistics, so
+    # a statistics graph with `change` per 5 minutes / hour / day shows what each cycle used,
+    # and the Energy dashboard can take `energy_total` as an individual device.
+    MieleSensorDescription(
+        key="cycles_total",
+        translation_key="cycles_total",
+        native_unit_of_measurement="cycles",
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        value_fn=lambda d: _total(d, "cycles"),
+        attrs_fn=_cycle_stats,
+        types=LAST_USED_TYPES,
+    ),
+    MieleSensorDescription(
+        key="runtime_total",
+        translation_key="runtime_total",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.HOURS,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        suggested_display_precision=1,
+        value_fn=_runtime_hours,
+        types=LAST_USED_TYPES,
+    ),
+    MieleSensorDescription(
+        key="energy_total",
+        translation_key="energy_total",
+        device_class=SensorDeviceClass.ENERGY,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        suggested_display_precision=2,
+        value_fn=lambda d: _total(d, "energy_kwh"),
+        types=LAST_USED_TYPES,
+    ),
+    MieleSensorDescription(
+        key="water_total",
+        translation_key="water_total",
+        device_class=SensorDeviceClass.WATER,
+        native_unit_of_measurement=UnitOfVolume.LITERS,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        suggested_display_precision=1,
+        value_fn=lambda d: _total(d, "water_l"),
         types=WATER_TYPES,
     ),
 )

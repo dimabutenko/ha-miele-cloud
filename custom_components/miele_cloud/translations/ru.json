@@ -99,6 +99,21 @@
       },
       "elapsed": {
         "name": "Прошло времени"
+      },
+      "last_cycle_duration": {
+        "name": "Длительность последнего цикла"
+      },
+      "cycles_total": {
+        "name": "Циклов всего"
+      },
+      "runtime_total": {
+        "name": "Время работы всего"
+      },
+      "energy_total": {
+        "name": "Энергия всего"
+      },
+      "water_total": {
+        "name": "Вода всего"
       }
     },
     "binary_sensor": {
@@ -139,6 +154,19 @@
       },
       "power_off": {
         "name": "Выключить"
+      }
+    },
+    "event": {
+      "cycle": {
+        "name": "Цикл",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "cycle_finished": "Цикл завершён",
+              "cycle_data_ready": "Данные цикла получены"
+            }
+          }
+        }
       }
     }
   },

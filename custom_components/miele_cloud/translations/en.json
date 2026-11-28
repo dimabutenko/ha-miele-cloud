@@ -99,6 +99,21 @@
       },
       "elapsed": {
         "name": "Elapsed time"
+      },
+      "last_cycle_duration": {
+        "name": "Last cycle duration"
+      },
+      "cycles_total": {
+        "name": "Cycles total"
+      },
+      "runtime_total": {
+        "name": "Running time total"
+      },
+      "energy_total": {
+        "name": "Energy total"
+      },
+      "water_total": {
+        "name": "Water total"
       }
     },
     "binary_sensor": {
@@ -139,6 +154,19 @@
       },
       "power_off": {
         "name": "Power off"
+      }
+    },
+    "event": {
+      "cycle": {
+        "name": "Cycle",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "cycle_finished": "Cycle finished",
+              "cycle_data_ready": "Cycle data ready"
+            }
+          }
+        }
       }
     }
   },

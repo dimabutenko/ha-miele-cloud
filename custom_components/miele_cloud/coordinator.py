@@ -6,6 +6,7 @@ import asyncio
 import dataclasses
 import logging
 from dataclasses import dataclass, field
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -25,6 +26,7 @@ from .const import (
     POLL_INTERVAL_MINUTES,
 )
 from .model import CycleTracker, DeviceState, learn_names, parse_last_used, parse_state
+from .statistics_import import async_import_statistics
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -90,6 +92,28 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
         self._name_tasks: dict[str, asyncio.Task] = {}
         self._consent_warned = False
         self._last_used_tasks: dict[str, asyncio.Task] = {}
+        self._event_callbacks: dict[str, list[Callable[[str, dict[str, Any]], None]]] = {}
+
+    # ------------------------------------------------- events and statistics
+    def register_event_callback(
+        self, fab: str, callback: Callable[[str, dict[str, Any]], None]
+    ) -> Callable[[], None]:
+        self._event_callbacks.setdefault(fab, []).append(callback)
+
+        def _remove() -> None:
+            self._event_callbacks[fab].remove(callback)
+
+        return _remove
+
+    def _after_tracker(self, dev: MieleDevice) -> None:
+        """Hand out the cycle events and write the statistics after the tracker changed."""
+        for event_type, payload in dev.tracker.pop_events():
+            for callback in list(self._event_callbacks.get(dev.fab, ())):
+                callback(event_type, payload)
+        if dev.tracker.ledger_dirty:
+            dev.tracker.ledger_dirty = False
+            async_import_statistics(self.hass, dev.fab, dev.name, dev.tracker.ledger)
+            self._save_soon()
 
     # ----------------------------------------------------------------- storage
     async def async_load(self) -> None:
@@ -202,6 +226,7 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
             dev.updated_at = now
             dev.tracker.touch(now)
             dirty |= dev.tracker.update(state, now)
+            self._after_tracker(dev)
         if dirty:
             self._save_soon()
         if notify:
@@ -309,5 +334,6 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
             dev.last_used_at = dt_util.utcnow()
             return
         dev.last_used_at = dt_util.utcnow()
-        if dev.tracker.reconcile(parse_last_used(raw)):
+        if dev.tracker.reconcile(parse_last_used(raw), now=dt_util.utcnow()):
             self._save_soon()
+        self._after_tracker(dev)

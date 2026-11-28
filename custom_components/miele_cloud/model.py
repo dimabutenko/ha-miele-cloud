@@ -234,6 +234,17 @@ class CycleTracker:
         self.last_status: int | None = data.get("last_status")
         self.last_seen: datetime | None = data.get("last_seen")
         self.planned_start: datetime | None = data.get("planned_start")
+        # Lifetime counters for total_increasing sensors. `None` for energy/water until the
+        # cloud delivers the first value (dryers get none), so such a sensor stays unknown
+        # instead of showing a meaningless 0.
+        self.totals: dict[str, Any] = data.get("totals") or self._backfill_totals()
+        # What was consumed, hour by hour (UTC hour start -> amount): the source of the long-term
+        # statistics imported into Home Assistant with the real time of each cycle. Kept
+        # separately from the (capped) cycle history so old hours are never lost.
+        self.ledger: dict[str, dict[str, float]] = data.get("ledger") or self._backfill_ledger()
+        self.ledger_dirty = True  # imported once after every start
+        # Events for dashboards and automations, drained by the coordinator.
+        self.events: list[tuple[str, dict[str, Any]]] = []
 
     def to_dict(self) -> dict[str, Any]:
         return _to_json(
@@ -243,8 +254,146 @@ class CycleTracker:
                 "last_status": self.last_status,
                 "last_seen": self.last_seen,
                 "planned_start": self.planned_start,
+                "totals": self.totals,
+                "ledger": self.ledger,
             }
         )
+
+    # ----------------------------------------------------------------- totals
+    def _backfill_totals(self) -> dict[str, Any]:
+        """Totals for storage written before they existed: sum what the history holds."""
+        totals: dict[str, Any] = {"cycles": 0, "runtime_min": 0.0, "energy_kwh": None, "water_l": None}
+        for rec in self.finished:
+            totals["cycles"] += 1
+            minutes = rec.get("duration_min") or 0.0
+            totals["runtime_min"] += minutes
+            rec["counted_min"] = minutes
+            for key, ckey in (("energy_kwh", "counted_energy"), ("water_l", "counted_water")):
+                if rec.get(key) is not None:
+                    totals[key] = (totals[key] or 0.0) + rec[key]
+                    rec[ckey] = rec[key]
+        totals["runtime_min"] = round(totals["runtime_min"], 1)
+        return totals
+
+    def _backfill_ledger(self) -> dict[str, dict[str, float]]:
+        ledger: dict[str, dict[str, float]] = {}
+        for rec in self.finished:
+            when = rec.get("end")
+            if not isinstance(when, datetime):
+                continue
+            hour = when.replace(minute=0, second=0, microsecond=0).isoformat()
+            for metric, value in (
+                ("cycles", 1.0),
+                ("runtime_min", rec.get("duration_min")),
+                ("energy_kwh", rec.get("energy_kwh")),
+                ("water_l", rec.get("water_l")),
+            ):
+                if value:
+                    bucket = ledger.setdefault(metric, {})
+                    bucket[hour] = round(bucket.get(hour, 0.0) + value, 3)
+        return ledger
+
+    def _ledger_add(self, metric: str, when: Any, delta: float) -> None:
+        if not delta or not isinstance(when, datetime):
+            return
+        hour = when.replace(minute=0, second=0, microsecond=0).isoformat()
+        bucket = self.ledger.setdefault(metric, {})
+        bucket[hour] = round(bucket.get(hour, 0.0) + delta, 3)
+        self.ledger_dirty = True
+
+    def _book_cycle(self, rec: dict[str, Any]) -> None:
+        """Count one finished cycle in the totals and in the hourly ledger."""
+        self.totals["cycles"] += 1
+        self._ledger_add("cycles", rec.get("end"), 1.0)
+
+    def pop_events(self) -> list[tuple[str, dict[str, Any]]]:
+        events, self.events = self.events, []
+        return events
+
+    def _event_payload(self, rec: dict[str, Any]) -> dict[str, Any]:
+        def iso(v: Any) -> str | None:
+            return v.isoformat() if isinstance(v, datetime) else None
+
+        return {
+            "program": rec.get("program"),
+            "program_key": rec.get("program_key") or snake(rec.get("program")),
+            "program_id": rec.get("program_id"),
+            "started_at": iso(rec.get("start")),
+            "ended_at": iso(rec.get("end")),
+            "released_at": iso(rec.get("released_at")),
+            "duration_minutes": rec.get("duration_min"),
+            "start_source": rec.get("start_source"),
+            "end_source": rec.get("end_source"),
+            "first_estimate_minutes": rec.get("first_remaining_min"),
+            "extensions": rec.get("extensions"),
+            "energy_kwh": rec.get("energy_kwh"),
+            "water_l": rec.get("water_l"),
+            "cycles_total": self.totals["cycles"],
+            "phases": [
+                {"phase": p.get("name") or p.get("phase"), "at": iso(p.get("at"))}
+                for p in (rec.get("phases") or [])
+            ],
+        }
+
+    def _count_runtime(self, rec: dict[str, Any], minutes: float | None) -> None:
+        """Add the (never negative) change of a record's duration to the lifetime runtime."""
+        if minutes is None:
+            return
+        counted = rec.get("counted_min") or 0.0
+        if minutes > counted:
+            self.totals["runtime_min"] = round(self.totals["runtime_min"] + minutes - counted, 1)
+            self._ledger_add("runtime_min", rec.get("end"), minutes - counted)
+            rec["counted_min"] = minutes
+
+    def _count_consumption(self, rec: dict[str, Any]) -> None:
+        """Lifetime counters only ever grow: a total_increasing sensor that dips would be
+        read by Home Assistant as a meter reset and booked as consumption."""
+        for key, ckey in (("energy_kwh", "counted_energy"), ("water_l", "counted_water")):
+            value = rec.get(key)
+            if value is None:
+                continue
+            counted = rec.get(ckey) or 0.0
+            if self.totals[key] is None:
+                self.totals[key] = 0.0
+            if value > counted:
+                self.totals[key] = round(self.totals[key] + value - counted, 3)
+                self._ledger_add(key, rec.get("end"), value - counted)
+                rec[ckey] = value
+
+    def program_stats(self, limit: int = 12) -> dict[str, dict[str, Any]]:
+        """Per program over the recorded cycles: count and averages."""
+        groups: dict[str, list[dict[str, Any]]] = {}
+        for rec in self.finished:
+            name = rec.get("program") or (f"Program {rec['program_id']}" if rec.get("program_id") else None)
+            if name:
+                groups.setdefault(name, []).append(rec)
+
+        def avg(rows: list[dict[str, Any]], key: str, nd: int) -> float | None:
+            vals = [r[key] for r in rows if r.get(key) is not None]
+            return round(sum(vals) / len(vals), nd) if vals else None
+
+        out = {
+            name: {
+                "cycles": len(rows),
+                "avg_minutes": avg(rows, "duration_min", 1),
+                "avg_energy_kwh": avg(rows, "energy_kwh", 2),
+                "avg_water_l": avg(rows, "water_l", 1),
+            }
+            for name, rows in groups.items()
+        }
+        top = sorted(out.items(), key=lambda kv: -kv[1]["cycles"])[:limit]
+        return dict(top)
+
+    def averages(self) -> dict[str, float | None]:
+        def avg(key: str, nd: int) -> float | None:
+            vals = [r[key] for r in self.finished if r.get(key) is not None]
+            return round(sum(vals) / len(vals), nd) if vals else None
+
+        return {
+            "avg_minutes": avg("duration_min", 1),
+            "avg_energy_kwh": avg("energy_kwh", 2),
+            "avg_water_l": avg("water_l", 1),
+        }
 
     # ------------------------------------------------------------------ stats
     def typical_minutes(self, program_id: int | None) -> float | None:
@@ -354,6 +503,7 @@ class CycleTracker:
             # status "in use" for a long crease-guard phase after that, so this, not the
             # status change, is the real end of the program.
             "zero_since": None,
+            "program_key": snake(st.program_en),
         }
 
     def _track(self, st: DeviceState, now: datetime) -> None:
@@ -412,6 +562,7 @@ class CycleTracker:
             {
                 "program_id": a["program_id"],
                 "program": a["program"],
+                "program_key": a.get("program_key"),
                 "start": started,
                 "end": now,
                 "duration_min": duration,
@@ -427,11 +578,18 @@ class CycleTracker:
             }
         )
         self.finished = self.finished[-MAX_FINISHED:]
+        self._book_cycle(self.finished[-1])
+        self._count_runtime(self.finished[-1], duration)
+        self.events.append(("cycle_finished", self._event_payload(self.finished[-1])))
 
     # --------------------------------------------------------------- reconcile
-    def reconcile(self, items: list[dict[str, Any]]) -> bool:
-        """Merge the server-side history (exact start/end, consumption)."""
+    def reconcile(self, items: list[dict[str, Any]], now: datetime | None = None) -> bool:
+        """Merge the server-side history (exact start/end, consumption).
+
+        Events are raised only for cycles that ended within the last 6 hours of `now`, so the
+        first start does not announce the five old cycles the cloud still remembers."""
         changed = False
+        recent = timedelta(hours=6)
         tol = timedelta(minutes=10)
         for it in items:
             start, end = it["start"], it["end"]
@@ -465,13 +623,20 @@ class CycleTracker:
                         "energy_kwh": it["energy_kwh"],
                     }
                 )
+                self._book_cycle(self.finished[-1])
+                self._count_runtime(self.finished[-1], minutes)
+                self._count_consumption(self.finished[-1])
+                if now is not None and now - end <= recent:
+                    self.events.append(("cycle_data_ready", self._event_payload(self.finished[-1])))
                 changed = True
                 continue
             if rec.get("end_source") == "server" and rec["start"] == start:
                 if (rec["water_l"], rec["energy_kwh"]) != (it["water_l"], it["energy_kwh"]):
                     rec["water_l"], rec["energy_kwh"] = it["water_l"], it["energy_kwh"]
+                    self._count_consumption(rec)
                     changed = True
                 continue
+            first_server_match = rec.get("end_source") != "server"
             if rec.get("start"):
                 rec["start_latency_s"] = round((rec["start"] - start).total_seconds(), 1)
             rec["end_latency_s"] = round((rec["end"] - end).total_seconds(), 1)
@@ -484,6 +649,10 @@ class CycleTracker:
                 water_l=it["water_l"],
                 energy_kwh=it["energy_kwh"],
             )
+            self._count_runtime(rec, minutes)
+            self._count_consumption(rec)
+            if first_server_match and now is not None and now - end <= recent:
+                self.events.append(("cycle_data_ready", self._event_payload(rec)))
             changed = True
         if changed:
             self.finished.sort(key=lambda r: r["end"] or datetime.min)

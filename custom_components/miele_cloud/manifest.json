@@ -1,13 +1,20 @@
 {
-  "domain": "miele_cloud",
-  "name": "Miele Cloud",
-  "codeowners": ["@dimabutenko"],
+  "after_dependencies": [
+    "recorder"
+  ],
+  "codeowners": [
+    "@dimabutenko"
+  ],
   "config_flow": true,
-  "dependencies": ["application_credentials"],
+  "dependencies": [
+    "application_credentials"
+  ],
   "documentation": "https://github.com/dimabutenko/ha-miele-cloud",
+  "domain": "miele_cloud",
   "integration_type": "hub",
   "iot_class": "cloud_push",
   "issue_tracker": "https://github.com/dimabutenko/ha-miele-cloud/issues",
+  "name": "Miele Cloud",
   "requirements": [],
-  "version": "0.2.0"
+  "version": "0.3.0"
 }

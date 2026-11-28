@@ -248,6 +248,150 @@ def test_elapsed_time_from_device_wins():
     assert tr.progress(s, T0) == (50.0, 60.0)
 
 
+def _run_cycle(tr, start_min, minutes, prog=10047):
+    tr.touch(mins(start_min))
+    tr.update(st(1, (0, 0), prog=0, phase=0), mins(start_min - 1))
+    tr.touch(mins(start_min))
+    tr.update(st(5, (1, 0), prog=prog), mins(start_min))
+    tr.touch(mins(start_min + minutes))
+    tr.update(st(7, (0, 0), prog=prog, phase=0), mins(start_min + minutes))
+
+
+def _server(prog, start, end, water=None, energy=None, name="Bed Linens"):
+    return {"program_id": prog, "program": name, "start": mins(start), "end": mins(end),
+            "water_l": water, "energy_kwh": energy}
+
+
+def test_totals_count_cycles_and_runtime():
+    tr = model.CycleTracker()
+    assert tr.totals == {"cycles": 0, "runtime_min": 0.0, "energy_kwh": None, "water_l": None}
+    _run_cycle(tr, 0, 60)
+    _run_cycle(tr, 100, 30)
+    assert tr.totals["cycles"] == 2 and tr.totals["runtime_min"] == 90.0
+    assert tr.totals["energy_kwh"] is None and tr.totals["water_l"] is None  # dryer-like: no data, stays unknown
+    saved = json.loads(json.dumps(tr.to_dict()))
+    assert model.CycleTracker(saved).totals == tr.totals  # survives a restart
+
+
+def test_totals_server_consumption_counted_once():
+    tr = model.CycleTracker()
+    _run_cycle(tr, 0, 60)
+    item = _server(10047, 0, 60, water=41.83, energy=0.45)
+    assert tr.reconcile([item]) is True
+    assert tr.totals["water_l"] == 41.83 and tr.totals["energy_kwh"] == 0.45
+    assert tr.totals["cycles"] == 1  # the reconciled record is the same cycle, not a new one
+    assert tr.reconcile([item]) is False  # polling again changes nothing
+    assert tr.totals["water_l"] == 41.83 and tr.totals["energy_kwh"] == 0.45
+
+
+def test_totals_server_only_cycle_counts_everything():
+    tr = model.CycleTracker()
+    tr.reconcile([_server(10029, -500, -470, water=6.89, energy=0.1, name="Express 20")])
+    assert tr.totals == {"cycles": 1, "runtime_min": 30.0, "energy_kwh": 0.1, "water_l": 6.89}
+
+
+def test_totals_never_decrease():
+    tr = model.CycleTracker()
+    _run_cycle(tr, 0, 60)
+    tr.reconcile([_server(10047, 0, 60, water=40.0, energy=0.5)])
+    # the server recalculates to lower values: a total_increasing sensor must not dip
+    tr.finished[0]["end_source"] = "transition"  # allow another merge of the same cycle
+    tr.reconcile([_server(10047, 0, 59, water=38.0, energy=0.4)])
+    assert tr.totals["water_l"] == 40.0 and tr.totals["energy_kwh"] == 0.5
+    assert tr.totals["runtime_min"] == 60.0
+    # and a higher recalculation raises it by the difference only
+    tr.finished[0]["end_source"] = "transition"
+    tr.reconcile([_server(10047, 0, 60, water=41.0, energy=0.5)])
+    assert tr.totals["water_l"] == 41.0 and tr.totals["cycles"] == 1
+
+
+def test_totals_backfilled_from_old_storage():
+    old = {"finished": [
+        {"program_id": 1, "program": "A", "duration_min": 60.0, "end": mins(60).isoformat(), "water_l": 40.0, "energy_kwh": 0.4},
+        {"program_id": 2, "program": "B", "duration_min": 30.0, "end": mins(100).isoformat(), "water_l": None, "energy_kwh": None},
+    ]}
+    tr = model.CycleTracker(old)
+    assert tr.totals == {"cycles": 2, "runtime_min": 90.0, "energy_kwh": 0.4, "water_l": 40.0}
+    # the backfilled records count as counted: a later reconcile does not add them twice
+    tr.reconcile([_server(1, 0, 60, water=40.0, energy=0.4, name="A")])
+    assert tr.totals["water_l"] == 40.0 and tr.totals["cycles"] == 2
+
+
+def test_program_stats_and_averages():
+    tr = model.CycleTracker()
+    for i, (prog, name, minutes, water, energy) in enumerate([
+        (1, "Cottons", 60, 40.0, 0.4), (1, "Cottons", 80, 50.0, 0.6), (2, "Express 20", 30, 7.0, 0.1)]):
+        _run_cycle(tr, i * 200, minutes, prog=prog)
+        tr.finished[-1].update(program=name, water_l=water, energy_kwh=energy)
+    stats = tr.program_stats()
+    assert list(stats)[0] == "Cottons" and stats["Cottons"]["cycles"] == 2
+    assert stats["Cottons"]["avg_minutes"] == 70.0 and stats["Cottons"]["avg_water_l"] == 45.0
+    assert stats["Express 20"]["avg_energy_kwh"] == 0.1
+    avg = tr.averages()
+    assert avg["avg_minutes"] == 56.7 and avg["avg_energy_kwh"] == 0.37
+
+
+def test_ledger_books_each_amount_in_the_hour_the_cycle_ended():
+    tr = model.CycleTracker()
+    _run_cycle(tr, 0, 90)  # 12:00 -> 13:30
+    tr.reconcile([_server(10047, 0, 90, water=40.0, energy=0.5)])
+    hour = T0.replace(hour=13).isoformat()
+    assert tr.ledger["cycles"] == {hour: 1.0}
+    assert tr.ledger["runtime_min"] == {hour: 90.0}
+    assert tr.ledger["water_l"] == {hour: 40.0} and tr.ledger["energy_kwh"] == {hour: 0.5}
+    # a cycle the cloud reports from the past lands in its own hour, not in "now"
+    tr.reconcile([_server(10029, -26 * 60 + 5, -26 * 60 + 35, water=7.0, energy=0.1, name="Express 20")])
+    old_hour = (T0 - timedelta(hours=26) + timedelta(minutes=35)).replace(minute=0).isoformat()
+    assert tr.ledger["water_l"][old_hour] == 7.0 and tr.ledger["cycles"][old_hour] == 1.0
+    assert sum(tr.ledger["cycles"].values()) == tr.totals["cycles"] == 2
+    assert round(sum(tr.ledger["water_l"].values()), 3) == tr.totals["water_l"] == 47.0
+    saved = json.loads(json.dumps(tr.to_dict()))
+    assert model.CycleTracker(saved).ledger == tr.ledger  # survives a restart
+
+
+def test_ledger_is_not_capped_with_the_history():
+    tr = model.CycleTracker()
+    for i in range(70):  # more cycles than the 60 kept in the history
+        _run_cycle(tr, i * 300, 60)
+    assert len(tr.finished) == 60
+    assert tr.totals["cycles"] == 70 and sum(tr.ledger["cycles"].values()) == 70
+
+
+def test_ledger_backfilled_from_old_storage():
+    old = {"finished": [
+        {"program_id": 1, "program": "A", "duration_min": 60.0, "end": mins(60).isoformat(), "water_l": 40.0, "energy_kwh": 0.4},
+    ]}
+    tr = model.CycleTracker(old)
+    hour = mins(60).replace(minute=0).isoformat()
+    assert tr.ledger == {"cycles": {hour: 1.0}, "runtime_min": {hour: 60.0}, "energy_kwh": {hour: 0.4}, "water_l": {hour: 40.0}}
+    assert tr.ledger_dirty is True  # imported into Home Assistant after every start
+
+
+def test_events_for_a_finished_cycle_and_its_data():
+    tr = model.CycleTracker()
+    _run_cycle(tr, 0, 60)
+    (kind, payload), = tr.pop_events()
+    assert kind == "cycle_finished" and payload["program"] == "Delicates" and payload["duration_minutes"] == 60.0
+    assert payload["program_key"] == "delicates" or payload["program_key"] is None
+    assert payload["cycles_total"] == 1 and payload["started_at"] and payload["ended_at"]
+    json.dumps(payload)  # event attributes must be JSON-serialisable
+    assert tr.pop_events() == []
+    tr.reconcile([_server(10022, 0, 60, water=12.0, energy=0.2, name="Delicates")], now=mins(61))
+    (kind, payload), = tr.pop_events()
+    assert kind == "cycle_data_ready" and payload["water_l"] == 12.0 and payload["energy_kwh"] == 0.2
+    tr.reconcile([_server(10022, 0, 60, water=12.0, energy=0.2, name="Delicates")], now=mins(70))
+    assert tr.pop_events() == []  # nothing new, nothing announced again
+
+
+def test_no_events_for_old_cycles_on_the_first_start():
+    tr = model.CycleTracker()
+    old = [_server(10047, -3000, -2900, water=40.0, energy=0.5), _server(10029, -100, -70, water=7.0, energy=0.1, name="Express 20")]
+    tr.reconcile(old, now=T0)
+    kinds = [(k, p["program"]) for k, p in tr.pop_events()]
+    assert kinds == [("cycle_data_ready", "Express 20")]  # only the one from the last 6 hours
+    assert tr.totals["cycles"] == 2  # but both are counted and in the ledger
+
+
 for name, fn in list(globals().items()):
     if name.startswith("test_"):
         fn()

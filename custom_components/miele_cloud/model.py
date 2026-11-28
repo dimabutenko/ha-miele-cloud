@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import statistics
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -88,6 +89,10 @@ class DeviceState:
     spin_speed: int | None
     drying_step: str | None
     eco: dict[str, Any] | None
+    # The English names the stream delivers, kept when the displayed names are localised:
+    # they are what the `program_key` / `phase_key` attributes are made of.
+    program_en: str | None = None
+    phase_en: str | None = None
 
     @property
     def status_key(self) -> str | None:
@@ -122,7 +127,16 @@ def parse_state(raw: dict[str, Any] | None) -> DeviceState:
         spin_speed=_raw(raw.get("spinningSpeed")),
         drying_step=_localized(raw.get("dryingStep")),
         eco=raw.get("ecoFeedback") if isinstance(raw.get("ecoFeedback"), dict) else None,
+        program_en=program,
+        phase_en=_localized(raw.get("programPhase")),
     )
+
+
+def snake(value: str | None) -> str | None:
+    """"Main wash" -> "main_wash": a stable key for dashboards and cards."""
+    if not value:
+        return None
+    return re.sub(r"[^a-z0-9]+", "_", value.lower()).strip("_") or None
 
 
 def learn_names(raw_state: dict[str, Any] | None) -> tuple[tuple[int, str] | None, tuple[int, str] | None]:
@@ -257,6 +271,17 @@ class CycleTracker:
     @property
     def is_active(self) -> bool:
         return self.active is not None
+
+    @property
+    def program_ended(self) -> bool:
+        """The remaining time reached zero; the appliance may still report "in use"."""
+        return bool(self.active and self.active.get("zero_since"))
+
+    def is_finished(self, st: DeviceState) -> bool:
+        return self.program_ended or st.status_raw == STATUS_END
+
+    def is_running(self, st: DeviceState) -> bool:
+        return st.status_raw == 5 and not self.program_ended
 
     # ----------------------------------------------------------------- update
     def touch(self, now: datetime) -> None:
@@ -472,7 +497,8 @@ class CycleTracker:
         a = self.active
         if not a or a["started_at"] is None:
             return None
-        return max((now - a["started_at"]).total_seconds() / 60, 0.0)
+        end = a.get("zero_since") or now  # the clock stops when the program ends
+        return max((end - a["started_at"]).total_seconds() / 60, 0.0)
 
     def progress(self, st: DeviceState, now: datetime) -> tuple[float | None, float | None]:
         """Return (percent, estimated total minutes)."""

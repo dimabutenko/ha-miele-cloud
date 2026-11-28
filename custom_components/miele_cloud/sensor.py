@@ -27,7 +27,7 @@ from homeassistant.util import dt as dt_util
 from .const import DRYING_TYPES, LAST_USED_TYPES, SPIN_TYPES, WATER_TYPES
 from .coordinator import MieleConfigEntry, MieleCoordinator, MieleDevice
 from .entity import MieleEntity, async_add_for_devices
-from .model import STATUS_OPTIONS
+from .model import STATUS_OPTIONS, snake
 
 PARALLEL_UPDATES = 0
 
@@ -57,6 +57,11 @@ def _progress(dev: MieleDevice) -> float | None:
     return dev.tracker.progress(dev.state, dt_util.utcnow())[0]
 
 
+def _elapsed(dev: MieleDevice) -> float | None:
+    elapsed = dev.tracker.elapsed_min(dev.state, dt_util.utcnow())
+    return round(elapsed, 1) if elapsed is not None and dev.tracker.is_active else None
+
+
 def _last(dev: MieleDevice, key: str) -> Any:
     return dev.tracker.finished[-1].get(key) if dev.tracker.finished else None
 
@@ -83,13 +88,20 @@ SENSORS: tuple[MieleSensorDescription, ...] = (
         key="program",
         translation_key="program",
         value_fn=lambda d: d.state.program,
-        attrs_fn=lambda d: {"program_id": d.state.program_id},
+        # `program_key` is the stable English key (the state may be localised).
+        attrs_fn=lambda d: {
+            "program_id": d.state.program_id,
+            "program_key": snake(d.state.program_en),
+        },
     ),
     MieleSensorDescription(
         key="program_phase",
         translation_key="program_phase",
         value_fn=lambda d: d.state.phase,
-        attrs_fn=lambda d: {"phase_id": d.state.phase_raw},
+        attrs_fn=lambda d: {
+            "phase_id": d.state.phase_raw,
+            "phase_key": snake(d.state.phase_en),
+        },
     ),
     MieleSensorDescription(
         key="remaining_time",
@@ -111,6 +123,14 @@ SENSORS: tuple[MieleSensorDescription, ...] = (
         device_class=SensorDeviceClass.TIMESTAMP,
         value_fn=_start_time,
         hysteresis=timedelta(seconds=60),
+    ),
+    MieleSensorDescription(
+        key="elapsed",
+        translation_key="elapsed",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        suggested_display_precision=0,
+        value_fn=_elapsed,
     ),
     MieleSensorDescription(
         key="progress",

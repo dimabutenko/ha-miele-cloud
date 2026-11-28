@@ -96,6 +96,9 @@
       },
       "cycle_start": {
         "name": "Cycle start"
+      },
+      "elapsed": {
+        "name": "Elapsed time"
       }
     },
     "binary_sensor": {
@@ -113,6 +116,12 @@
       },
       "mobile_start": {
         "name": "Mobile start"
+      },
+      "running": {
+        "name": "Running"
+      },
+      "finished": {
+        "name": "Program finished"
       }
     },
     "button": {

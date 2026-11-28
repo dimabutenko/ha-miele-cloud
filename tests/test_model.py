@@ -100,9 +100,12 @@ def test_real_dryer_sequence_ends_at_zero_not_at_release():
     tr.update(st(1, (0, 0), prog=0, phase=0), mins(-1))
     tr.update(st(5, (0, 3)), T0)
     tr.update(st(5, (0, 1)), mins(2))
+    assert tr.is_running(st(5, (0, 1))) is True and tr.is_finished(st(5, (0, 1))) is False
     s0 = st(5, (0, 0), phase=11055)
     tr.update(s0, mins(3.5))
     assert tr.active["zero_since"] == mins(3.5) and tr.end_estimate(mins(4)) is None
+    assert tr.is_running(s0) is False and tr.is_finished(s0) is True  # in use, but the program is over
+    assert tr.elapsed_min(s0, mins(30)) == 3.5  # the clock stopped at the end of the program
     assert tr.progress(s0, mins(30)) == (100.0, 3.5)  # still "in use", but the program is done
     tr.update(st(5, (0, 0), phase=11029), mins(32))
     tr.touch(mins(47))
@@ -111,6 +114,8 @@ def test_real_dryer_sequence_ends_at_zero_not_at_release():
     assert rec["end"] == mins(3.5) and rec["end_source"] == "zero"
     assert rec["released_at"] == mins(47) and rec["duration_min"] == 3.5
     assert [p["phase"] for p in tr.finished[0]["phases"]] == [11018, 11055, 11029]
+    assert model.snake("Main wash") == "main_wash" and model.snake("Darks/Denim") == "darks_denim"
+    assert model.snake(None) is None and model.snake("   ") is None
     assert tr.planned_start is None  # status 3 with startTime 0:00: just a selected program
 
 

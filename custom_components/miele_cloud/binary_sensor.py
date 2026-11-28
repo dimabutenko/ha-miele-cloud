@@ -27,6 +27,19 @@ class MieleBinaryDescription(BinarySensorEntityDescription):
 
 BINARY_SENSORS: tuple[MieleBinaryDescription, ...] = (
     MieleBinaryDescription(
+        key="running",
+        translation_key="running",
+        device_class=BinarySensorDeviceClass.RUNNING,
+        value_fn=lambda d: d.tracker.is_running(d.state),
+    ),
+    # On from the moment the remaining time reaches zero (or the status says "end of cycle")
+    # until the appliance is released; the right trigger for "laundry is done" automations.
+    MieleBinaryDescription(
+        key="finished",
+        translation_key="finished",
+        value_fn=lambda d: d.tracker.is_finished(d.state),
+    ),
+    MieleBinaryDescription(
         key="door",
         translation_key="door",
         device_class=BinarySensorDeviceClass.DOOR,

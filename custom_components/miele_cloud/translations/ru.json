@@ -96,6 +96,9 @@
       },
       "cycle_start": {
         "name": "Начало цикла"
+      },
+      "elapsed": {
+        "name": "Прошло времени"
       }
     },
     "binary_sensor": {
@@ -113,6 +116,12 @@
       },
       "mobile_start": {
         "name": "Мобильный старт"
+      },
+      "running": {
+        "name": "Работает"
+      },
+      "finished": {
+        "name": "Программа завершена"
       }
     },
     "button": {

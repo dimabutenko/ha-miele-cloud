@@ -71,6 +71,13 @@ def _eco(dev: MieleDevice, key: str) -> float | None:
     return value if isinstance(value, (int, float)) else None
 
 
+def _forecast_percent(dev: MieleDevice, key: str) -> float | None:
+    """The relative forecast of the program (0..1 in the API) in percent."""
+    eco = dev.state.eco
+    value = eco.get(key) if isinstance(eco, dict) else None
+    return round(value * 100, 0) if isinstance(value, (int, float)) else None
+
+
 def _total(dev: MieleDevice, key: str) -> Any:
     return dev.tracker.totals.get(key)
 
@@ -282,7 +289,7 @@ SENSORS: tuple[MieleSensorDescription, ...] = (
         state_class=SensorStateClass.TOTAL_INCREASING,
         suggested_display_precision=2,
         value_fn=lambda d: _consumption_total(d, "energy_kwh", "energy_kwh"),
-        types=WATER_TYPES,  # the machines that report consumption
+        types=LAST_USED_TYPES,  # unknown until the cloud reports consumption (dryers: not yet)
     ),
     MieleSensorDescription(
         key="water_total",
@@ -305,7 +312,7 @@ SENSORS: tuple[MieleSensorDescription, ...] = (
         suggested_display_precision=2,
         value_fn=lambda d: _eco(d, "currentEnergyConsumption"),
         attrs_fn=lambda d: {"forecast": (d.state.eco or {}).get("energyForecast")},
-        types=WATER_TYPES,
+        types=LAST_USED_TYPES,
     ),
     MieleSensorDescription(
         key="current_water",
@@ -316,6 +323,59 @@ SENSORS: tuple[MieleSensorDescription, ...] = (
         value_fn=lambda d: _eco(d, "currentWaterConsumption"),
         attrs_fn=lambda d: {"forecast": (d.state.eco or {}).get("waterForecast")},
         types=WATER_TYPES,
+    ),
+    MieleSensorDescription(
+        key="energy_forecast",
+        translation_key="energy_forecast",
+        native_unit_of_measurement=PERCENTAGE,
+        value_fn=lambda d: _forecast_percent(d, "energyForecast"),
+        types=LAST_USED_TYPES,
+    ),
+    MieleSensorDescription(
+        key="water_forecast",
+        translation_key="water_forecast",
+        native_unit_of_measurement=PERCENTAGE,
+        value_fn=lambda d: _forecast_percent(d, "waterForecast"),
+        types=WATER_TYPES,
+    ),
+    MieleSensorDescription(
+        key="temperature",
+        translation_key="temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.state.temperature_c,
+        types=LAST_USED_TYPES,
+    ),
+    MieleSensorDescription(
+        key="program_type",
+        translation_key="program_type",
+        value_fn=lambda d: d.state.program_type,
+        types=LAST_USED_TYPES,
+    ),
+    MieleSensorDescription(
+        key="failure_message",
+        translation_key="failure_message",
+        value_fn=lambda d: (d.failure or {}).get("message"),
+        attrs_fn=lambda d: {"error_number": (d.failure or {}).get("error_number")},
+    ),
+    # The fill levels of the TwinDos bottles: the API defines them but returns null for the WQ1000
+    # today. Kept on purpose, so they show up the day Miele starts to report them.
+    MieleSensorDescription(
+        key="twindos_1_level",
+        translation_key="twindos_1_level",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.filling.get("twinDosContainer1FillingLevel"),
+        types=SPIN_TYPES,
+    ),
+    MieleSensorDescription(
+        key="twindos_2_level",
+        translation_key="twindos_2_level",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.filling.get("twinDosContainer2FillingLevel"),
+        types=SPIN_TYPES,
     ),
     MieleSensorDescription(
         key="target_temperature",

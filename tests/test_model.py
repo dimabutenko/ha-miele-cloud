@@ -459,6 +459,59 @@ def test_target_temperature_and_eco_feedback():
     assert model.parse_state(raw).target_temp is None
 
 
+def test_has_value():
+    assert not model.has_value(None) and not model.has_value("") and not model.has_value([])
+    assert not model.has_value(-32768) and not model.has_value([{"value_raw": -32768}]) and not model.has_value([None, None])
+    assert not model.has_value({"unit": "l", "value": None, "key_localized": "x"})
+    assert model.has_value(0) and model.has_value(0.0) and model.has_value(False) and model.has_value("x")
+    assert model.has_value({"currentWaterConsumption": {"unit": "l", "value": 0.0}, "waterForecast": None})
+    assert model.has_value([{"value_raw": 4000}])
+
+
+def test_api_watcher_reports_a_field_once_after_the_first_look():
+    w = model.ApiWatcher()
+    # the first look only records what is there
+    assert w.observe("state", {"a": None, "b": {"value": 1}, "c": []}) == []
+    assert w.observe("state", {"a": None, "b": {"value": 2}, "c": []}) == []
+    # a field that was empty gets data: reported once
+    assert w.observe("state", {"a": 5, "b": {"value": 2}, "c": []}) == [("a", 5)]
+    assert w.observe("state", {"a": 6, "b": None, "c": []}) == []  # not again, not for going empty
+    # a new group starts with its own first look
+    assert w.observe("filling", {"f1": 80}) == []
+    assert w.observe("filling", {"f1": 70, "f2": 10}) == [("f2", 10)]
+    again = model.ApiWatcher(json.loads(json.dumps(w.to_dict())))  # survives a restart
+    assert again.observe("state", {"a": 7, "c": [3]}) == [("c", [3])]
+
+
+def test_watch_values_of_a_real_washer_and_dryer_state():
+    washer = raw_state(3, (3, 48), prog=10007)
+    washer["ecoFeedback"] = {"currentWaterConsumption": {"unit": "l", "value": 0.0}, "waterForecast": None}
+    washer["smartGrid"] = None
+    w = model.ApiWatcher()
+    assert w.observe("state", model.watch_values(washer)) == []  # the first look
+    dryer = raw_state(5, (1, 30), prog=10050)  # ecoFeedback null, dryingStep empty, elapsed empty
+    assert model.has_value(model.watch_values(dryer)["state.ecoFeedback"]) is False
+    d = model.ApiWatcher()
+    d.observe("state", model.watch_values(dryer))
+    dryer["ecoFeedback"] = {"currentEnergyConsumption": {"unit": "kWh", "value": 0.12}}
+    dryer["dryingStep"] = {"value_raw": 2, "value_localized": "Normal"}
+    found = [p for p, _ in d.observe("state", model.watch_values(dryer))]
+    assert found == ["state.ecoFeedback", "state.dryingStep"]
+
+
+def test_new_state_fields_and_failure_details():
+    raw = raw_state(5, (0, 30))
+    raw["temperature"] = [{"value_raw": 3550, "value_localized": 35.5, "unit": "Celsius"}, {"value_raw": -32768}]
+    raw["programType"] = {"value_raw": 2, "value_localized": "Automatic program"}
+    raw["remoteEnable"] = {"fullRemoteControl": True, "smartGrid": True, "mobileStart": False}
+    s = model.parse_state(raw)
+    assert s.temperature_c == 35.5 and s.program_type == "Automatic program" and s.smart_grid is True
+    assert model.parse_state(raw_state()).temperature_c is None and model.parse_state(raw_state()).smart_grid is None
+    assert model.parse_failure([{"errorNumber": 10, "message": "Error water inlet"}]) == {"message": "Error water inlet", "error_number": 10}
+    assert model.parse_failure({"message": "x"}) == {"message": "x", "error_number": None}
+    assert model.parse_failure([]) is None and model.parse_failure(None) is None and model.parse_failure({}) is None
+
+
 for name, fn in list(globals().items()):
     if name.startswith("test_"):
         fn()

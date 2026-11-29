@@ -143,10 +143,20 @@ in their `forecast` attribute). They start from 0 with every program, so there i
 statistics for sums. *Target temperature* is the temperature selected for the program (it does not rise during the wash; the
 real water temperature is not reported).
 
-### TwinDos
+### Everything the API defines is there, even when it is empty
 
-The API has `fillingLevels` for the TwinDos bottles, but it returns `null` for the WQ1000 even though the machine has TwinDos
-(checked with the washer switched on): the Miele app gets the levels by another route. There is no dose per wash either.
+The entities exist for every field the API defines for these appliances, also when the cloud returns nothing today (they show
+*unknown*): *TwinDos 1 / 2 level* (the API has `fillingLevels`, but returns `null` for the WQ1000 even with the washer on; the Miele
+app gets the levels another way, and there is no dose per wash), *Energy forecast*, *Water forecast*, *Temperature* (measured),
+*Program type*, *Smart Grid*, *Failure message* (filled while the appliance reports a failure), the dryer's *Current energy* and
+*Energy total*. The day Miele starts to report one of them, it simply shows up.
+
+### "The API now reports ..." notification
+
+So that you do not have to look: the integration remembers which of these fields were always empty, and when one of them carries
+data for the first time it creates a Home Assistant notification (*Miele Cloud: new data from the API*) with the field and its
+value, once. The first look at a field (after the setup) only records what is already there. The watched fields are the empty ones
+above, the TwinDos and other fill levels, the energy profile of the cycle history (`energyMonitoring`) and the failure details.
 
 ## Diagnostics
 

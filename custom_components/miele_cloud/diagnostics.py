@@ -23,6 +23,7 @@ DEVICE_ENDPOINTS = (
     "/actions",
     "/programs",
     "/lastUsedPrograms",
+    "/lastUsedPrograms?calculateEnergyMonitoring=true",
     "/fillingLevels",
     "/failureDetails",
 )
@@ -55,6 +56,9 @@ async def async_get_config_entry_diagnostics(
                 "offsets": dev.offsets,
                 "readings": dev.readings,
                 "actions": dev.actions,
+                "filling": dev.filling,
+                "failure": dev.failure,
+                "watch": dev.watcher.to_dict(),
                 "tracker": dev.tracker.to_dict(),
             }
             for fab, dev in coordinator.devices.items()

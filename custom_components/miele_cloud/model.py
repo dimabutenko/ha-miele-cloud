@@ -96,6 +96,10 @@ class DeviceState:
     phase_en: str | None = None
     # The temperature selected for the program (not a measured one), in degrees Celsius.
     target_temp: float | None = None
+    # The measured temperature (washers and dryers report none), and a few more fields the API has.
+    temperature_c: float | None = None
+    program_type: str | None = None
+    smart_grid: bool | None = None
 
     @property
     def status_key(self) -> str | None:
@@ -105,7 +109,11 @@ class DeviceState:
 def _target_temperature(raw: dict[str, Any]) -> float | None:
     """`targetTemperature` is a list of up to three entries in hundredths of a degree; -32768
     marks a missing value. Washers report the selected temperature here once a program is chosen."""
-    temps = raw.get("targetTemperature")
+    return _temperature(raw, "targetTemperature")
+
+
+def _temperature(raw: dict[str, Any], key: str) -> float | None:
+    temps = raw.get(key)
     if isinstance(temps, dict):
         temps = [temps]
     if not isinstance(temps, list):
@@ -148,6 +156,9 @@ def parse_state(raw: dict[str, Any] | None) -> DeviceState:
         program_en=program,
         phase_en=_localized(raw.get("programPhase")),
         target_temp=_target_temperature(raw),
+        temperature_c=_temperature(raw, "temperature"),
+        program_type=_localized(raw.get("programType")),
+        smart_grid=remote.get("smartGrid") if isinstance(remote.get("smartGrid"), bool) else None,
     )
 
 
@@ -753,3 +764,75 @@ class CycleTracker:
                 program_ended_at=a["zero_since"].isoformat() if a.get("zero_since") else None,
             )
         return out
+
+
+# ------------------------------------------------------------ what the API starts to report
+def has_value(value: Any) -> bool:
+    """Whether an API field carries information (null, "", [], -32768 and lists/objects of
+    such do not; a boolean or a 0 do)."""
+    if value is None or value == "" or value == [] or (isinstance(value, int) and value == -32768 and not isinstance(value, bool)):
+        return False
+    if isinstance(value, dict):
+        return any(has_value(v) for k, v in value.items() if k not in ("unit", "key_localized"))
+    if isinstance(value, list):
+        return any(has_value(v) for v in value)
+    return True
+
+
+def watch_values(raw_state: dict[str, Any] | None) -> dict[str, Any]:
+    """The fields of `state` that these appliances do not report today but the API defines."""
+    raw_state = raw_state or {}
+    remote = raw_state.get("remoteEnable") if isinstance(raw_state.get("remoteEnable"), dict) else {}
+    return {
+        "state.ecoFeedback": raw_state.get("ecoFeedback"),
+        "state.dryingStep": raw_state.get("dryingStep"),
+        "state.elapsedTime": raw_state.get("elapsedTime"),
+        "state.temperature": raw_state.get("temperature"),
+        "state.coreTemperature": raw_state.get("coreTemperature"),
+        "state.plateStep": raw_state.get("plateStep"),
+        "state.ventilationStep": raw_state.get("ventilationStep"),
+        "state.batteryLevel": raw_state.get("batteryLevel"),
+        "state.programType": raw_state.get("programType"),
+        "state.smartGrid": remote.get("smartGrid"),
+    }
+
+
+class ApiWatcher:
+    """Notices when a field of the API that was always empty starts to carry data.
+
+    The first observation of a group of fields only records what is already there; after that,
+    a field that carries data for the first time is reported once (and never again, even if it
+    goes empty later)."""
+
+    def __init__(self, data: dict[str, Any] | None = None) -> None:
+        data = data or {}
+        self.appeared: set[str] = set(data.get("appeared") or [])
+        self.groups: set[str] = set(data.get("groups") or [])
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"appeared": sorted(self.appeared), "groups": sorted(self.groups)}
+
+    def observe(self, group: str, values: dict[str, Any]) -> list[tuple[str, Any]]:
+        first = group not in self.groups
+        self.groups.add(group)
+        new: list[tuple[str, Any]] = []
+        for path, value in values.items():
+            if path in self.appeared or not has_value(value):
+                continue
+            self.appeared.add(path)
+            if not first:
+                new.append((path, value))
+        return new
+
+
+def parse_failure(raw: Any) -> dict[str, Any] | None:
+    """`failureDetails` is an object (or a list of them): {message, errorNumber}."""
+    if isinstance(raw, list):
+        raw = raw[0] if raw else None
+    if not isinstance(raw, dict):
+        return None
+    message = raw.get("message")
+    number = raw.get("errorNumber")
+    if message is None and number is None:
+        return None
+    return {"message": message, "error_number": number}

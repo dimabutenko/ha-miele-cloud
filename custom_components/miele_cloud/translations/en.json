@@ -120,6 +120,27 @@
       },
       "target_temperature": {
         "name": "Target temperature"
+      },
+      "energy_forecast": {
+        "name": "Energy forecast"
+      },
+      "water_forecast": {
+        "name": "Water forecast"
+      },
+      "temperature": {
+        "name": "Temperature"
+      },
+      "program_type": {
+        "name": "Program type"
+      },
+      "failure_message": {
+        "name": "Failure message"
+      },
+      "twindos_1_level": {
+        "name": "TwinDos 1 level"
+      },
+      "twindos_2_level": {
+        "name": "TwinDos 2 level"
       }
     },
     "binary_sensor": {
@@ -143,6 +164,9 @@
       },
       "finished": {
         "name": "Program finished"
+      },
+      "smart_grid": {
+        "name": "Smart Grid"
       }
     },
     "button": {

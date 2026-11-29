@@ -121,6 +121,12 @@ class MieleApi:
         except (TimeoutError, aiohttp.ClientError) as err:
             return {"error": repr(err)}
 
+    async def get_filling_levels(self, device_id: str) -> dict[str, Any]:
+        return await self._request("GET", f"/devices/{device_id}/fillingLevels")
+
+    async def get_failure_details(self, device_id: str) -> Any:
+        return await self._request("GET", f"/devices/{device_id}/failureDetails")
+
     async def get_programs(self, device_id: str) -> list[dict[str, Any]]:
         return await self._request("GET", f"/devices/{device_id}/programs")
 

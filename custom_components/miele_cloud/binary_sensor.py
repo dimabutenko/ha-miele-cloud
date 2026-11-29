@@ -57,6 +57,11 @@ BINARY_SENSORS: tuple[MieleBinaryDescription, ...] = (
         value_fn=lambda d: d.state.info,
     ),
     MieleBinaryDescription(
+        key="smart_grid",
+        translation_key="smart_grid",
+        value_fn=lambda d: d.state.smart_grid,
+    ),
+    MieleBinaryDescription(
         key="remote_control",
         translation_key="remote_control",
         entity_category=EntityCategory.DIAGNOSTIC,

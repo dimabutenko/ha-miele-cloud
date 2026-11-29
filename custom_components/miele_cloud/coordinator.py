@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 import aiohttp
+from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
@@ -26,8 +27,18 @@ from .const import (
     LAST_USED_TYPES,
     POLL_GRACE_MINUTES,
     POLL_INTERVAL_MINUTES,
+    SPIN_TYPES,
 )
-from .model import CycleTracker, DeviceState, learn_names, parse_last_used, parse_state
+from .model import (
+    ApiWatcher,
+    CycleTracker,
+    DeviceState,
+    learn_names,
+    parse_failure,
+    parse_last_used,
+    parse_state,
+    watch_values,
+)
 from .statistics_import import async_import_statistics
 
 _LOGGER = logging.getLogger(__name__)
@@ -50,6 +61,11 @@ class MieleDevice:
     offsets: dict[str, float] = field(default_factory=dict)
     # What the user typed in (the appliance's own figure at that moment), shown by the number entity.
     readings: dict[str, float] = field(default_factory=dict)
+    # Raw answers kept to show what the cloud reports: TwinDos and other fill levels, and the
+    # details of a failure while the appliance reports one.
+    filling: dict[str, Any] = field(default_factory=dict)
+    failure: dict[str, Any] | None = None
+    watcher: ApiWatcher = field(default_factory=ApiWatcher)
     last_used_at: datetime | None = None
     updated_at: datetime = field(default_factory=dt_util.utcnow)
 
@@ -153,7 +169,7 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
     def _dump(self) -> dict[str, Any]:
         devices = dict(self._saved)
         for fab, dev in self.devices.items():
-            devices[fab] = {"tracker": dev.tracker.to_dict()}
+            devices[fab] = {"tracker": dev.tracker.to_dict(), "watch": dev.watcher.to_dict()}
         offsets = dict(self._saved_offsets)
         readings = dict(self._saved_readings)
         for fab, dev in self.devices.items():
@@ -199,6 +215,9 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
         for fab, dev in list(self.devices.items()):
             try:
                 dev.actions = await self.api.get_actions(fab)
+                if dev.type_raw in SPIN_TYPES:
+                    dev.filling = await self.api.get_filling_levels(fab) or {}
+                    self._watch(dev, "filling", {f"filling.{k}": v for k, v in dev.filling.items()})
             except MieleAuthError as err:
                 raise ConfigEntryAuthFailed(str(err)) from err
             except (MieleApiError, TimeoutError, aiohttp.ClientError) as err:
@@ -268,6 +287,7 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
                     tracker=CycleTracker((self._saved.get(fab) or {}).get("tracker")),
                     offsets=dict(self._saved_offsets.get(fab) or {}),
                     readings=dict(self._saved_readings.get(fab) or {}),
+                    watcher=ApiWatcher((self._saved.get(fab) or {}).get("watch")),
                 )
                 self.devices[fab] = dev
             else:
@@ -281,10 +301,46 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
             dev.tracker.touch(now)
             dirty |= dev.tracker.update(state, now)
             self._after_tracker(dev)
+            self._watch(dev, "state", watch_values(value.get("state")))
+            if not state.failure:
+                dev.failure = None
+            elif dev.failure is None:
+                self._schedule_failure(fab)
         if dirty:
             self._save_soon()
         if notify:
             self.async_set_updated_data(self.devices)
+
+    # ------------------------------------------------ what the API starts to report
+    def _watch(self, dev: MieleDevice, group: str, values: dict[str, Any]) -> None:
+        """Tell the user when a field that was always empty carries data for the first time."""
+        new = dev.watcher.observe(group, values)
+        if not new:
+            return
+        self._save_soon()
+        for path, value in new:
+            shown = str(value)
+            persistent_notification.async_create(
+                self.hass,
+                f"The Miele API now reports **{path}** for {dev.name} ({dev.fab}): `{shown[:300]}`",
+                title="Miele Cloud: new data from the API",
+                notification_id=f"{DOMAIN}_{dev.fab}_{path}",
+            )
+
+    def _schedule_failure(self, fab: str) -> None:
+        async def _fetch() -> None:
+            dev = self.devices.get(fab)
+            if dev is None:
+                return
+            try:
+                dev.failure = parse_failure(await self.api.get_failure_details(fab))
+            except (MieleApiError, MieleAuthError, TimeoutError, aiohttp.ClientError) as err:
+                _LOGGER.debug("failureDetails for %s: %r", fab, err)
+                return
+            self._watch(dev, "failure", {"failureDetails": dev.failure})
+            self.async_set_updated_data(self.devices)
+
+        self.config_entry.async_create_background_task(self.hass, _fetch(), f"{DOMAIN}_failure_{fab}")
 
     # ---------------------------------------------------------- localisation
     def _localize(self, fab: str, state: DeviceState) -> DeviceState:
@@ -388,6 +444,12 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
             dev.last_used_at = dt_util.utcnow()
             return
         dev.last_used_at = dt_util.utcnow()
+        if isinstance(raw, list):
+            self._watch(
+                dev,
+                "last_used",
+                {"lastUsedPrograms.energyMonitoring": [i.get("energyMonitoring") for i in raw if isinstance(i, dict)]},
+            )
         if dev.tracker.reconcile(parse_last_used(raw), now=dt_util.utcnow()):
             self._save_soon()
         self._after_tracker(dev)

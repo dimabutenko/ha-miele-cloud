@@ -860,6 +860,13 @@ class ApiWatcher:
     def to_dict(self) -> dict[str, Any]:
         return {"appeared": sorted(self.appeared), "groups": sorted(self.groups)}
 
+    def announce(self, key: str) -> bool:
+        """True the first time a key is seen (for things reported once, such as an unknown id)."""
+        if key in self.appeared:
+            return False
+        self.appeared.add(key)
+        return True
+
     def observe(self, group: str, values: dict[str, Any]) -> list[tuple[str, Any]]:
         first = group not in self.groups
         self.groups.add(group)

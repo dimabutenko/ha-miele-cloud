@@ -22,6 +22,9 @@ from .api import MieleApi, MieleApiError, MieleAuthError
 from .const import (
     DOMAIN,
     EVENT_NEW_DATA,
+    EVENT_UNKNOWN_ID,
+    KNOWN_PHASE_IDS,
+    KNOWN_PROGRAM_IDS,
     LAST_USED_DELAY_SECONDS,
     LAST_USED_REFRESH_MINUTES,
     LAST_USED_TYPES,
@@ -302,6 +305,7 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
             dirty |= dev.tracker.update(state, now)
             self._after_tracker(dev)
             self._watch(dev, "state", watch_values(value.get("state")))
+            self._check_ids(dev, state)
             if not state.failure:
                 dev.failure = None
             elif dev.failure is None:
@@ -310,6 +314,28 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
             self._save_soon()
         if notify:
             self.async_set_updated_data(self.devices)
+
+    def _check_ids(self, dev: MieleDevice, state: DeviceState) -> None:
+        """Tell once when a program or a phase has an id nobody has named yet."""
+        for kind, ident, name, known in (
+            ("program", state.program_id, state.program, KNOWN_PROGRAM_IDS),
+            ("phase", state.phase_raw, state.phase, KNOWN_PHASE_IDS),
+        ):
+            if not ident or ident in known or not dev.watcher.announce(f"unknown.{kind}.{ident}"):
+                continue
+            self._save_soon()
+            self.hass.bus.async_fire(
+                EVENT_UNKNOWN_ID,
+                {
+                    "device": dev.name,
+                    "serial": dev.fab,
+                    "type": dev.type_name,
+                    "model": dev.tech_type,
+                    "kind": kind,
+                    "id": ident,
+                    "name": name,
+                },
+            )
 
     # ------------------------------------------------ what the API starts to report
     def _watch(self, dev: MieleDevice, group: str, values: dict[str, Any]) -> None:

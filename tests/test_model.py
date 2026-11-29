@@ -582,6 +582,13 @@ def test_anti_crease_is_a_phase():
     assert model.is_anti_crease(st(1, (0, 0), prog=0, phase=0)) is False
 
 
+def test_announce_once():
+    w = model.ApiWatcher()
+    assert w.announce("unknown.phase.1") is True
+    assert w.announce("unknown.phase.1") is False
+    assert model.ApiWatcher(w.to_dict()).announce("unknown.phase.1") is False
+
+
 for name, fn in list(globals().items()):
     if name.startswith("test_"):
         fn()

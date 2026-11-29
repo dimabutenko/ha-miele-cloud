@@ -175,6 +175,13 @@ actions:
 The first look at a field (after the setup) only records what is already there. The watched fields are the empty ones above, the
 TwinDos and other fill levels, the energy profile of the cycle history (`energyMonitoring`) and the failure details.
 
+### The `miele_cloud_unknown_id` event
+
+A program or a program phase has a numeric id. When one shows up that is not in the lists of `const.py` (`KNOWN_PROGRAM_IDS`,
+`KNOWN_PHASE_IDS`), the integration fires `miele_cloud_unknown_id` once per id with `device`, `serial`, `type`, `model`, `kind`
+(`program` or `phase`), `id` and `name` (the name the API gave, in your language). It is meant for a message "go and look what this
+is on the appliance", so the id can be named in your dashboards and added to the lists.
+
 ## Diagnostics
 
 *Settings > Devices & services > Miele Cloud > the three dots > Download diagnostics* gives the raw answers of the Miele API for

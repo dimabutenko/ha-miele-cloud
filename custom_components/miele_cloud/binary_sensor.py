@@ -15,6 +15,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import MieleConfigEntry, MieleCoordinator, MieleDevice
+from .model import is_anti_crease
 from .entity import MieleEntity, async_add_for_devices
 
 PARALLEL_UPDATES = 0
@@ -38,6 +39,13 @@ BINARY_SENSORS: tuple[MieleBinaryDescription, ...] = (
         key="finished",
         translation_key="finished",
         value_fn=lambda d: d.tracker.is_finished(d.state),
+    ),
+    # The drum still turns now and then until the user confirms on the appliance (not a part of
+    # the program: the cycle is finished when this starts).
+    MieleBinaryDescription(
+        key="anti_crease",
+        translation_key="anti_crease",
+        value_fn=lambda d: is_anti_crease(d.state),
     ),
     MieleBinaryDescription(
         key="door",

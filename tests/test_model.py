@@ -575,6 +575,13 @@ def test_cooling_extended_again_is_not_finished():
     assert tr.active["finished_at"] is None and tr.active["zero_since"] is None
 
 
+def test_anti_crease_is_a_phase():
+    assert model.is_anti_crease(st_phase(5, (0, 0), "Finish • Anti-crease", 11029)) is True
+    assert model.is_anti_crease(st_phase(5, (0, 0), "Comfort cooling • Finish", 11055)) is False
+    assert model.is_anti_crease(st_phase(5, (0, 10), "Drying", 11018)) is False
+    assert model.is_anti_crease(st(1, (0, 0), prog=0, phase=0)) is False
+
+
 for name, fn in list(globals().items()):
     if name.startswith("test_"):
         fn()

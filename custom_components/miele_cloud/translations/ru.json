@@ -167,6 +167,9 @@
       },
       "smart_grid": {
         "name": "Smart Grid"
+      },
+      "anti_crease": {
+        "name": "Защита от сминания"
       }
     },
     "button": {

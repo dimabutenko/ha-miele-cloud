@@ -248,6 +248,12 @@ def is_cooling(st: DeviceState) -> bool:
     return "cooling" in (st.phase_en or "").lower()
 
 
+def is_anti_crease(st: DeviceState) -> bool:
+    """The crease guard after a dryer's (or a washer's) program: the drum turns now and then until
+    the user confirms on the appliance. It is a phase the API reports ("Finish • Anti-crease")."""
+    return "crease" in (st.phase_en or "").lower()
+
+
 # ---------------------------------------------------------------- cycle tracker
 class CycleTracker:
     """Remembers when programs start and end and estimates progress / end time.

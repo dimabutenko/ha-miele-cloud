@@ -18,7 +18,7 @@ Own OAuth application, no Nabu Casa account linking needed.
 | Last cycle: program, start, end, duration, energy, water | own history merged with `lastUsedPrograms`, last 5 cycles in attributes |
 | Totals: running time, energy, water (+ initial values) | lifetime counters for statistics graphs and the Energy dashboard, see below |
 | Cycle (event entity) | one event per finished cycle with all its details, see below |
-| Door, Failure, Notification, Remote control, Mobile start | binary sensors |
+| Door, Failure, Notification, Remote control, Mobile start, Crease guard | binary sensors (*Crease guard*: the drum still turns now and then until you confirm on the appliance; the cycle is already finished) |
 | Start, Stop, Pause, Power on, Power off | buttons, available only when the API offers the action |
 
 Updates arrive over the SSE stream (`/devices/all/events`, about once a minute while a program runs);

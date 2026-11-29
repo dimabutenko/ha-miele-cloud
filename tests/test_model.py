@@ -439,6 +439,26 @@ def test_counted_makes_the_total_equal_the_typed_reading():
     assert model.CycleTracker().counted("energy_kwh") == 0.0 and model.CycleTracker().counted("runtime_h") == 0.0
 
 
+def test_target_temperature_and_eco_feedback():
+    raw = raw_state(3, (3, 48), prog=10007)
+    raw["targetTemperature"] = [{"value_raw": 5800, "value_localized": 58.0, "unit": "Celsius"},
+                                {"value_raw": -32768, "value_localized": None, "unit": "Celsius"}]
+    raw["ecoFeedback"] = {"currentWaterConsumption": {"unit": "l", "value": 0.0},
+                          "currentEnergyConsumption": {"unit": "kWh", "value": 0.0},
+                          "waterForecast": None, "energyForecast": None}
+    s = model.parse_state(raw)
+    assert s.target_temp == 58.0 and s.eco["currentWaterConsumption"]["value"] == 0.0
+    # nothing selected: -32768 everywhere, an empty list, a single dict, or nothing at all
+    raw["targetTemperature"] = [{"value_raw": -32768}] * 3
+    assert model.parse_state(raw).target_temp is None
+    raw["targetTemperature"] = []
+    assert model.parse_state(raw).target_temp is None
+    raw["targetTemperature"] = {"value_raw": 4000}
+    assert model.parse_state(raw).target_temp == 40.0
+    del raw["targetTemperature"]
+    assert model.parse_state(raw).target_temp is None
+
+
 for name, fn in list(globals().items()):
     if name.startswith("test_"):
         fn()

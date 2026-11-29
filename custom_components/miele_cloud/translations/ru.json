@@ -112,11 +112,14 @@
       "water_total": {
         "name": "Вода всего"
       },
-      "twindos_1_level": {
-        "name": "TwinDos 1, уровень"
+      "current_energy": {
+        "name": "Расход энергии сейчас"
       },
-      "twindos_2_level": {
-        "name": "TwinDos 2, уровень"
+      "current_water": {
+        "name": "Расход воды сейчас"
+      },
+      "target_temperature": {
+        "name": "Целевая температура"
       }
     },
     "binary_sensor": {

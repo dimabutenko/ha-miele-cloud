@@ -135,23 +135,18 @@ Cycles the cloud still remembers at the first start are counted and put in the s
 The cloud also keeps entries of a few seconds (a glitch of the appliance, with the consumption of a whole wash); they are
 not cycles and are ignored.
 
+### Consumption of the running program
+
+Washers (and dishwashers) report the consumption of the selected or running program so far in `ecoFeedback`: the sensors
+*Current energy* and *Current water* (the calculated values the appliance itself shows; the relative forecast of the program is
+in their `forecast` attribute). They start from 0 with every program, so there is no state class: use the totals and the
+statistics for sums. *Target temperature* is the temperature selected for the program (it does not rise during the wash; the
+real water temperature is not reported).
+
 ### TwinDos
 
-The API gives only the **fill level** of the two TwinDos bottles in percent (`fillingLevels`), not the dose of each wash.
-The sensors *TwinDos 1 / 2 level* exist for washers and are disabled by default, because the WQ1000 returns nothing (`null`)
-for them. Enable them if your washer reports the levels; the consumption of a wash is then the drop of the level.
-
-## Setup
-
-1. Create a free developer account and client credentials at
-   <https://www.miele.com/developer/get-involved> (you need a Miele account with your appliances in the app).
-2. Install through HACS / the Marketplace: *Add from link* with this repository URL, category *Integration*.
-   Restart Home Assistant.
-3. *Settings > Devices & services > Application credentials*: add credentials for **Miele Cloud**
-   (client ID and client secret).
-4. *Add integration > Miele Cloud*, log in to your Miele account and share the appliances.
-5. For the cycle history, give the *appliance statistics* consent in the Miele app
-   (the API answers 403 `MISSING_CONSENT` otherwise).
+The API has `fillingLevels` for the TwinDos bottles, but it returns `null` for the WQ1000 even though the machine has TwinDos
+(checked with the washer switched on): the Miele app gets the levels by another route. There is no dose per wash either.
 
 ## Diagnostics
 
@@ -164,8 +159,8 @@ the quickest way to see what the cloud really reports for your appliances.
 
 - Program and phase names can be localised (option *Language of program names*: en, pl, de, da, es, fr, it, nb, nl);
   statuses stay English (translated by the integration).
-- `ecoFeedback` (live water/energy of the running cycle) is empty on WQ1000/TQ1000;
-  consumption is available per finished cycle (calculated values, not measured).
+- `ecoFeedback` (live water/energy of the running cycle) is reported by the washer only, not by the dryer;
+  per finished cycle the consumption comes from the history (calculated values, not measured).
 - Starting a program (`PUT /programs`) needs the appliance set to *MobileStart* and is not exposed yet.
 - Miele does not give support for API based development.
 

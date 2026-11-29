@@ -20,7 +20,6 @@ from homeassistant.util import dt as dt_util
 
 from .api import MieleApi, MieleApiError, MieleAuthError
 from .const import (
-    SPIN_TYPES,
     DOMAIN,
     LAST_USED_DELAY_SECONDS,
     LAST_USED_REFRESH_MINUTES,
@@ -51,7 +50,6 @@ class MieleDevice:
     offsets: dict[str, float] = field(default_factory=dict)
     # What the user typed in (the appliance's own figure at that moment), shown by the number entity.
     readings: dict[str, float] = field(default_factory=dict)
-    filling: dict[str, Any] = field(default_factory=dict)
     last_used_at: datetime | None = None
     updated_at: datetime = field(default_factory=dt_util.utcnow)
 
@@ -201,8 +199,6 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
         for fab, dev in list(self.devices.items()):
             try:
                 dev.actions = await self.api.get_actions(fab)
-                if dev.type_raw in SPIN_TYPES:
-                    dev.filling = await self.api.get_filling_levels(fab) or {}
             except MieleAuthError as err:
                 raise ConfigEntryAuthFailed(str(err)) from err
             except (MieleApiError, TimeoutError, aiohttp.ClientError) as err:

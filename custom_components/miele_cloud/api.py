@@ -105,9 +105,6 @@ class MieleApi:
             "GET", f"/devices/{device_id}/lastUsedPrograms", params=self._lang
         )
 
-    async def get_filling_levels(self, device_id: str) -> dict[str, Any]:
-        return await self._request("GET", f"/devices/{device_id}/fillingLevels")
-
     async def probe(self, path: str) -> dict[str, Any]:
         """A raw GET for the diagnostics: the status and the body, errors included."""
         headers = await self._headers()

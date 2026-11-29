@@ -54,7 +54,6 @@ async def async_get_config_entry_diagnostics(
             fab: {
                 "offsets": dev.offsets,
                 "readings": dev.readings,
-                "filling": dev.filling,
                 "actions": dev.actions,
                 "tracker": dev.tracker.to_dict(),
             }

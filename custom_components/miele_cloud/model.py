@@ -94,10 +94,27 @@ class DeviceState:
     # they are what the `program_key` / `phase_key` attributes are made of.
     program_en: str | None = None
     phase_en: str | None = None
+    # The temperature selected for the program (not a measured one), in degrees Celsius.
+    target_temp: float | None = None
 
     @property
     def status_key(self) -> str | None:
         return STATUS_KEYS.get(self.status_raw) if self.status_raw is not None else None
+
+
+def _target_temperature(raw: dict[str, Any]) -> float | None:
+    """`targetTemperature` is a list of up to three entries in hundredths of a degree; -32768
+    marks a missing value. Washers report the selected temperature here once a program is chosen."""
+    temps = raw.get("targetTemperature")
+    if isinstance(temps, dict):
+        temps = [temps]
+    if not isinstance(temps, list):
+        return None
+    for item in temps:
+        value = item.get("value_raw") if isinstance(item, dict) else None
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value != -32768:
+            return round(value / 100, 1)
+    return None
 
 
 def parse_state(raw: dict[str, Any] | None) -> DeviceState:
@@ -130,6 +147,7 @@ def parse_state(raw: dict[str, Any] | None) -> DeviceState:
         eco=raw.get("ecoFeedback") if isinstance(raw.get("ecoFeedback"), dict) else None,
         program_en=program,
         phase_en=_localized(raw.get("programPhase")),
+        target_temp=_target_temperature(raw),
     )
 
 

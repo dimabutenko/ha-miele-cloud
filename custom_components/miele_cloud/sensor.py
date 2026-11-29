@@ -17,6 +17,7 @@ from homeassistant.const import (
     PERCENTAGE,
     EntityCategory,
     UnitOfEnergy,
+    UnitOfTemperature,
     UnitOfTime,
     UnitOfVolume,
 )
@@ -60,6 +61,14 @@ def _progress(dev: MieleDevice) -> float | None:
 def _elapsed(dev: MieleDevice) -> float | None:
     elapsed = dev.tracker.elapsed_min(dev.state, dt_util.utcnow())
     return round(elapsed, 1) if elapsed is not None and dev.tracker.is_active else None
+
+
+def _eco(dev: MieleDevice, key: str) -> float | None:
+    """A value of `ecoFeedback` (null while the appliance is off or the type has none)."""
+    eco = dev.state.eco
+    part = eco.get(key) if isinstance(eco, dict) else None
+    value = part.get("value") if isinstance(part, dict) else None
+    return value if isinstance(value, (int, float)) else None
 
 
 def _total(dev: MieleDevice, key: str) -> Any:
@@ -285,24 +294,35 @@ SENSORS: tuple[MieleSensorDescription, ...] = (
         value_fn=lambda d: _consumption_total(d, "water_l", "water_l"),
         types=WATER_TYPES,
     ),
-    # TwinDos bottles: the API gives only the fill level (a percentage), no dose per wash.
-    # Off by default: the WQ1000 reports nothing for them (null).
+    # The running program's consumption so far, from `ecoFeedback` (washers while a program is
+    # selected or running). The values are calculated by the appliance, not measured; no state
+    # class on purpose: they start from 0 with every program, the totals are counted elsewhere.
     MieleSensorDescription(
-        key="twindos_1_level",
-        translation_key="twindos_1_level",
-        native_unit_of_measurement=PERCENTAGE,
-        state_class=SensorStateClass.MEASUREMENT,
-        entity_registry_enabled_default=False,
-        value_fn=lambda d: d.filling.get("twinDosContainer1FillingLevel"),
-        types=SPIN_TYPES,
+        key="current_energy",
+        translation_key="current_energy",
+        device_class=SensorDeviceClass.ENERGY,
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        suggested_display_precision=2,
+        value_fn=lambda d: _eco(d, "currentEnergyConsumption"),
+        attrs_fn=lambda d: {"forecast": (d.state.eco or {}).get("energyForecast")},
+        types=WATER_TYPES,
     ),
     MieleSensorDescription(
-        key="twindos_2_level",
-        translation_key="twindos_2_level",
-        native_unit_of_measurement=PERCENTAGE,
-        state_class=SensorStateClass.MEASUREMENT,
-        entity_registry_enabled_default=False,
-        value_fn=lambda d: d.filling.get("twinDosContainer2FillingLevel"),
+        key="current_water",
+        translation_key="current_water",
+        device_class=SensorDeviceClass.WATER,
+        native_unit_of_measurement=UnitOfVolume.LITERS,
+        suggested_display_precision=1,
+        value_fn=lambda d: _eco(d, "currentWaterConsumption"),
+        attrs_fn=lambda d: {"forecast": (d.state.eco or {}).get("waterForecast")},
+        types=WATER_TYPES,
+    ),
+    MieleSensorDescription(
+        key="target_temperature",
+        translation_key="target_temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        value_fn=lambda d: d.state.target_temp,
         types=SPIN_TYPES,
     ),
 )

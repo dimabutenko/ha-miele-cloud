@@ -59,6 +59,7 @@ async def async_get_config_entry_diagnostics(
                 "filling": dev.filling,
                 "failure": dev.failure,
                 "watch": dev.watcher.to_dict(),
+                "eco_at_cycle_start": dev.eco_start_log,
                 "tracker": dev.tracker.to_dict(),
             }
             for fab, dev in coordinator.devices.items()

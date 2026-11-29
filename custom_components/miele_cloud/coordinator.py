@@ -70,6 +70,10 @@ class MieleDevice:
     failure: dict[str, Any] | None = None
     watcher: ApiWatcher = field(default_factory=ApiWatcher)
     last_used_at: datetime | None = None
+    # The figures `ecoFeedback` carried when the current cycle was first seen (see `_eco`).
+    eco_start: dict[str, Any] = field(default_factory=dict)
+    # What it was for the last cycles (program, figures), shown in the diagnostics.
+    eco_start_log: list[dict[str, Any]] = field(default_factory=list)
     updated_at: datetime = field(default_factory=dt_util.utcnow)
 
     @property

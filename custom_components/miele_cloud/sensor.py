@@ -66,15 +66,27 @@ def _elapsed(dev: MieleDevice) -> float | None:
 def _eco(dev: MieleDevice, key: str) -> float | None:
     """A value of `ecoFeedback` (null while the appliance is off or the type has none)."""
     eco = dev.state.eco
-    a = dev.tracker.active
-    if a and a.get("start_source") == "transition" and a.get("started_at"):
-        # The first seconds of a cycle still carry the figures of the previous one (0.54 kWh,
-        # 38.6 L for ~11 s) before they drop to 0: not a consumption of this cycle.
-        if dt_util.utcnow() - a["started_at"] < timedelta(seconds=45):
-            return None
     part = eco.get(key) if isinstance(eco, dict) else None
     value = part.get("value") if isinstance(part, dict) else None
-    return value if isinstance(value, (int, float)) else None
+    value = value if isinstance(value, (int, float)) else None
+    a = dev.tracker.active
+    if value and a and a.get("start_source") == "transition" and a.get("started_at"):
+        # The start of a cycle still carries a figure that is not this cycle's (0.54 kWh and 38.6 L,
+        # for 11 s one time and for 50 s another time, then it drops to ~1 L): it is the figure
+        # seen when the cycle was first noticed and it does not change. Show nothing until it does.
+        if dt_util.utcnow() - a["started_at"] < timedelta(minutes=5):
+            if dev.eco_start.get("at") != a["started_at"]:
+                dev.eco_start.clear()
+                dev.eco_start["at"] = a["started_at"]
+            if key not in dev.eco_start:
+                dev.eco_start_log.append(
+                    {"at": a["started_at"].isoformat(), "program_id": dev.state.program_id, key: value}
+                )
+                del dev.eco_start_log[:-20]
+            first = dev.eco_start.setdefault(key, value)
+            if value == first:
+                return None
+    return value
 
 
 def _forecast_percent(dev: MieleDevice, key: str) -> float | None:

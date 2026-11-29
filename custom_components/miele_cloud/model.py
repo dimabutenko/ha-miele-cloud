@@ -792,7 +792,6 @@ def watch_values(raw_state: dict[str, Any] | None) -> dict[str, Any]:
         "state.plateStep": raw_state.get("plateStep"),
         "state.ventilationStep": raw_state.get("ventilationStep"),
         "state.batteryLevel": raw_state.get("batteryLevel"),
-        "state.programType": raw_state.get("programType"),
         "state.smartGrid": remote.get("smartGrid"),
     }
 

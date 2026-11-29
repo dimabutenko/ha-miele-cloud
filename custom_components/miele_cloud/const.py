@@ -4,6 +4,9 @@ from __future__ import annotations
 
 DOMAIN = "miele_cloud"
 
+# Fired when a field of the API that was always empty carries data for the first time.
+EVENT_NEW_DATA = "miele_cloud_new_data"
+
 API_BASE = "https://api.mcs3.miele.com/v1"
 OAUTH2_AUTHORIZE = "https://auth.domestic.miele-iot.com/partner/realms/mcs/protocol/openid-connect/auth"
 OAUTH2_TOKEN = "https://auth.domestic.miele-iot.com/partner/realms/mcs/protocol/openid-connect/token"

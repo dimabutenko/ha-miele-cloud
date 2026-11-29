@@ -11,7 +11,6 @@ from datetime import datetime, timedelta
 from typing import Any
 
 import aiohttp
-from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
@@ -22,6 +21,7 @@ from homeassistant.util import dt as dt_util
 from .api import MieleApi, MieleApiError, MieleAuthError
 from .const import (
     DOMAIN,
+    EVENT_NEW_DATA,
     LAST_USED_DELAY_SECONDS,
     LAST_USED_REFRESH_MINUTES,
     LAST_USED_TYPES,
@@ -313,18 +313,25 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
 
     # ------------------------------------------------ what the API starts to report
     def _watch(self, dev: MieleDevice, group: str, values: dict[str, Any]) -> None:
-        """Tell the user when a field that was always empty carries data for the first time."""
+        """Tell the user when a field that was always empty carries data for the first time.
+
+        It is an event (`miele_cloud_new_data`), not a notification: what to do with it (a message
+        to a chat, a persistent notification, ...) is up to an automation."""
         new = dev.watcher.observe(group, values)
         if not new:
             return
         self._save_soon()
         for path, value in new:
-            shown = str(value)
-            persistent_notification.async_create(
-                self.hass,
-                f"The Miele API now reports **{path}** for {dev.name} ({dev.fab}): `{shown[:300]}`",
-                title="Miele Cloud: new data from the API",
-                notification_id=f"{DOMAIN}_{dev.fab}_{path}",
+            self.hass.bus.async_fire(
+                EVENT_NEW_DATA,
+                {
+                    "device": dev.name,
+                    "serial": dev.fab,
+                    "type": dev.type_name,
+                    "model": dev.tech_type,
+                    "field": path,
+                    "value": value,
+                },
             )
 
     def _schedule_failure(self, fab: str) -> None:

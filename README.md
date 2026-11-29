@@ -151,12 +151,24 @@ app gets the levels another way, and there is no dose per wash), *Energy forecas
 *Program type*, *Smart Grid*, *Failure message* (filled while the appliance reports a failure), the dryer's *Current energy* and
 *Energy total*. The day Miele starts to report one of them, it simply shows up.
 
-### "The API now reports ..." notification
+### The `miele_cloud_new_data` event
 
 So that you do not have to look: the integration remembers which of these fields were always empty, and when one of them carries
-data for the first time it creates a Home Assistant notification (*Miele Cloud: new data from the API*) with the field and its
-value, once. The first look at a field (after the setup) only records what is already there. The watched fields are the empty ones
-above, the TwinDos and other fill levels, the energy profile of the cycle history (`energyMonitoring`) and the failure details.
+data for the first time it fires the event `miele_cloud_new_data` (once per field) with `device`, `serial`, `type`, `model`, `field`
+(e.g. `filling.twinDosContainer1FillingLevel`) and `value`. What to do with it is up to you, for example a message to a chat:
+
+```yaml
+triggers:
+  - trigger: event
+    event_type: miele_cloud_new_data
+actions:
+  - action: notify.notify
+    data:
+      message: "Miele API: {{ trigger.event.data.field }} for {{ trigger.event.data.device }} = {{ trigger.event.data.value }}"
+```
+
+The first look at a field (after the setup) only records what is already there. The watched fields are the empty ones above, the
+TwinDos and other fill levels, the energy profile of the cycle history (`energyMonitoring`) and the failure details.
 
 ## Diagnostics
 

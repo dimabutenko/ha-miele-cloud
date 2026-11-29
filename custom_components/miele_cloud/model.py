@@ -218,7 +218,7 @@ def _parse_dt(value: Any) -> datetime | None:
 # ---------------------------------------------------------------- persistence
 _DT_KEYS = {
     "started_at", "remaining_changed_at", "start", "end", "at", "last_seen", "planned_start",
-    "zero_since", "released_at",
+    "zero_since", "released_at", "finished_at", "cooling_since", "zero_at",
 }
 
 
@@ -240,6 +240,12 @@ def _from_json(obj: Any, key: str | None = None) -> Any:
     if isinstance(obj, list):
         return [_from_json(v, key) for v in obj]
     return obj
+
+
+def is_cooling(st: DeviceState) -> bool:
+    """A dryer keeps cooling the laundry after the remaining time has reached 0:00 (phase
+    "Comfort cooling" and the like) and does not release the door before it is done."""
+    return "cooling" in (st.phase_en or "").lower()
 
 
 # ---------------------------------------------------------------- cycle tracker
@@ -361,6 +367,9 @@ class CycleTracker:
             "ended_at": iso(rec.get("end")),
             "released_at": iso(rec.get("released_at")),
             "duration_minutes": rec.get("duration_min"),
+            "program_minutes": rec.get("program_min"),
+            "cooling_minutes": rec.get("cooling_min"),
+            "program_ended_at": iso(rec.get("zero_at")),
             "start_source": rec.get("start_source"),
             "end_source": rec.get("end_source"),
             "first_estimate_minutes": rec.get("first_remaining_min"),
@@ -446,7 +455,7 @@ class CycleTracker:
         if program_id is None:
             return None
         durations = [
-            r["duration_min"]
+            r.get("program_min") or r["duration_min"]
             for r in self.finished
             if r.get("program_id") == program_id
             and r.get("duration_min")
@@ -473,10 +482,13 @@ class CycleTracker:
         return bool(self.active and self.active.get("zero_since"))
 
     def is_finished(self, st: DeviceState) -> bool:
-        return self.program_ended or st.status_raw == STATUS_END
+        """The cycle is really over: the status says "end of program", or the remaining time has
+        reached zero and the appliance is not cooling the laundry any more (a dryer is not
+        finished while it cools: the door stays locked)."""
+        return st.status_raw == STATUS_END or bool(self.active and self.active.get("finished_at"))
 
     def is_running(self, st: DeviceState) -> bool:
-        return st.status_raw == 5 and not self.program_ended
+        return st.status_raw == 5 and not self.is_finished(st)
 
     # ----------------------------------------------------------------- update
     def touch(self, now: datetime) -> None:
@@ -494,6 +506,8 @@ class CycleTracker:
         known_idle = self.last_status is not None and self.last_status not in CYCLE_STATUSES
         gap = (now - self.last_seen) if self.last_seen else None
 
+        if self.active and st.status_raw == STATUS_END and not self.active.get("finished_at"):
+            self.active["finished_at"] = now  # "end of program" is the real end
         if self.active and (
             not in_cycle
             or (
@@ -549,6 +563,9 @@ class CycleTracker:
             # status "in use" for a long crease-guard phase after that, so this, not the
             # status change, is the real end of the program.
             "zero_since": None,
+            # The real end: zero reached and not cooling any more (or status "end of program").
+            "finished_at": None,
+            "cooling_since": None,
             "program_key": snake(st.program_en),
         }
 
@@ -580,6 +597,13 @@ class CycleTracker:
             a["phases"] = (
                 a["phases"] + [{"phase": st.phase_raw, "name": st.phase, "at": now}]
             )[-MAX_PHASES:]
+        cooling = is_cooling(st)
+        if cooling and a.get("cooling_since") is None:
+            a["cooling_since"] = now
+        if a["zero_since"] is None:
+            a["finished_at"] = None  # extended again: not finished
+        elif not cooling and a.get("finished_at") is None:
+            a["finished_at"] = now
 
     def _close(self, now: datetime, late: bool = False) -> None:
         a, self.active = self.active, None
@@ -593,17 +617,28 @@ class CycleTracker:
             end_source = "late"
         released = now
         zero = a.get("zero_since")
-        if zero is not None and zero <= now and end_source == "transition":
-            now, end_source = zero, "zero"  # program end, not the later status change
+        finished = a.get("finished_at")
+        # The end of the cycle is the real end (after a dryer's cooling), not the later status
+        # change (door opened); without it, the end of the program.
+        end_ref = finished or zero
+        if end_ref is not None and end_ref <= now and end_source == "transition":
+            now, end_source = end_ref, ("finished" if finished else "zero")
         started = a["started_at"]
         duration = round((now - started).total_seconds() / 60, 1) if started else None
         if duration is not None and duration < MIN_CYCLE_MINUTES:
             return
+        program_min = (
+            round((zero - started).total_seconds() / 60, 1) if zero is not None and started and zero <= now else duration
+        )
+        cooling_start = a.get("cooling_since")
+        cooling_min = (
+            round((now - cooling_start).total_seconds() / 60, 1) if cooling_start and cooling_start <= now else None
+        )
         error = None
         lp = a.get("last_positive")
-        if lp and lp.get("rem") and end_source in ("transition", "zero"):
+        if lp and lp.get("rem") and end_source in ("transition", "zero", "finished"):
             predicted = lp["at"] + timedelta(minutes=lp["rem"])
-            error = round((now - predicted).total_seconds(), 1)
+            error = round(((zero or now) - predicted).total_seconds(), 1)
         self.finished.append(
             {
                 "program_id": a["program_id"],
@@ -612,6 +647,10 @@ class CycleTracker:
                 "start": started,
                 "end": now,
                 "duration_min": duration,
+                # the program (to remaining 0:00) and the cooling after it, parts of the duration
+                "program_min": program_min,
+                "cooling_min": cooling_min,
+                "zero_at": zero,
                 "first_remaining_min": a["first_remaining_min"],
                 "extensions": a["extensions"],
                 "phases": a["phases"],
@@ -663,6 +702,8 @@ class CycleTracker:
                         "start": start,
                         "end": end,
                         "duration_min": minutes,
+                        "program_min": minutes,
+                        "cooling_min": None,
                         "first_remaining_min": None,
                         "extensions": 0,
                         "phases": [],
@@ -694,6 +735,7 @@ class CycleTracker:
                 start=start,
                 end=end,
                 duration_min=minutes,
+                program_min=minutes,
                 start_source="server",
                 end_source="server",
                 water_l=it["water_l"],
@@ -762,6 +804,7 @@ class CycleTracker:
                 first_estimate_minutes=a["first_remaining_min"],
                 extensions=a["extensions"],
                 program_ended_at=a["zero_since"].isoformat() if a.get("zero_since") else None,
+                cooling_since=a["cooling_since"].isoformat() if a.get("cooling_since") else None,
             )
         return out
 

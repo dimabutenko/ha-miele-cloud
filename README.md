@@ -38,6 +38,11 @@ new generation. So the integration keeps its own record (persisted in `.storage`
   duration, phases, time added by the dryer). The median of past runs is the *typical duration* of a program.
 - **Progress** = elapsed / (elapsed + remaining). The dryer may add time when the laundry is still damp; the
   progress is then recalculated honestly (and `extensions` counts these events) instead of freezing at 99 %.
+- **A dryer's cooling is a phase of the cycle.** After the remaining time reaches 0:00 a dryer keeps cooling the laundry (phase
+  *Comfort cooling*) and does not release the door. The program is "ended" at 0:00 (progress 100 %), but the cycle is *finished*
+  (*Program finished* turns on) only when the appliance leaves the cooling phase (or the status says "end of program"). The
+  cycle's duration includes the cooling; the event and the record keep the parts: `program_minutes`, `cooling_minutes`,
+  `program_ended_at`. While it cools, *Running* stays on.
 - **End time** is anchored at the minute the remaining time last changed, not at the moment the push arrived, and
   corrected by the median error of the last cycles. If the appliance overruns its own estimate the end time becomes
   unknown instead of wrong.

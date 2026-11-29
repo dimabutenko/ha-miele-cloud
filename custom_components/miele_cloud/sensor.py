@@ -66,6 +66,12 @@ def _elapsed(dev: MieleDevice) -> float | None:
 def _eco(dev: MieleDevice, key: str) -> float | None:
     """A value of `ecoFeedback` (null while the appliance is off or the type has none)."""
     eco = dev.state.eco
+    a = dev.tracker.active
+    if a and a.get("start_source") == "transition" and a.get("started_at"):
+        # The first seconds of a cycle still carry the figures of the previous one (0.54 kWh,
+        # 38.6 L for ~11 s) before they drop to 0: not a consumption of this cycle.
+        if dt_util.utcnow() - a["started_at"] < timedelta(seconds=45):
+            return None
     part = eco.get(key) if isinstance(eco, dict) else None
     value = part.get("value") if isinstance(part, dict) else None
     return value if isinstance(value, (int, float)) else None

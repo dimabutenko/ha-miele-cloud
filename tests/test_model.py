@@ -77,7 +77,7 @@ def test_fresh_cycle_progress_and_end():
     assert not tr.is_active and len(tr.finished) == 1
     rec = tr.finished[0]
     assert rec["duration_min"] == 60.0 and rec["start_source"] == "transition"
-    assert rec["end_source"] == "zero" and rec["released_at"] == mins(61)
+    assert rec["end_source"] == "finished" and rec["released_at"] == mins(61)
     assert rec["end_error_s"] == 0.0  # last positive tick: rem 0:30 at +30 -> predicted +60, ended +60
 
 
@@ -111,7 +111,7 @@ def test_real_dryer_sequence_ends_at_zero_not_at_release():
     tr.touch(mins(47))
     tr.update(st(3, (1, 11), phase=0), mins(47))  # the user picks a new program
     rec = tr.finished[0]
-    assert rec["end"] == mins(3.5) and rec["end_source"] == "zero"
+    assert rec["end"] == mins(3.5) and rec["end_source"] == "finished"
     assert rec["released_at"] == mins(47) and rec["duration_min"] == 3.5
     assert [p["phase"] for p in tr.finished[0]["phases"]] == [11018, 11055, 11029]
     assert model.snake("Main wash") == "main_wash" and model.snake("Darks/Denim") == "darks_denim"
@@ -510,6 +510,69 @@ def test_new_state_fields_and_failure_details():
     assert model.parse_failure([{"errorNumber": 10, "message": "Error water inlet"}]) == {"message": "Error water inlet", "error_number": 10}
     assert model.parse_failure({"message": "x"}) == {"message": "x", "error_number": None}
     assert model.parse_failure([]) is None and model.parse_failure(None) is None and model.parse_failure({}) is None
+
+
+def _phase(name):
+    return {"programPhase": {"value_raw": 11055, "value_localized": name}}
+
+
+def st_phase(status, rem, name, raw=11055, prog=10050):
+    r = raw_state(status, rem, prog=prog)
+    r["programPhase"] = {"value_raw": raw, "value_localized": name}
+    return model.parse_state(r)
+
+
+def test_dryer_cooling_is_a_phase_of_the_cycle_and_not_the_end():
+    """Real data 2026-11-29: remaining 0:00 and "Comfort cooling" 18:13, the door stays locked."""
+    tr = model.CycleTracker()
+    tr.update(st(1, (0, 0), prog=0, phase=0), mins(-1))
+    tr.update(st_phase(5, (0, 30), "Drying", 11018), T0)
+    tr.update(st_phase(5, (0, 1), "Drying", 11018), mins(29))
+    cool = st_phase(5, (0, 0), "Comfort cooling • Finish", 11055)
+    tr.update(cool, mins(30))
+    assert tr.active["zero_since"] == mins(30) and tr.active["cooling_since"] == mins(30)
+    assert tr.is_finished(cool) is False and tr.is_running(cool) is True  # still working, door locked
+    assert tr.progress(cool, mins(40))[0] == 100.0 and tr.end_estimate(mins(40)) is None
+    tr.update(cool, mins(50))
+    assert tr.is_finished(cool) is False
+    done = st_phase(5, (0, 0), "Finish • Anti-crease", 11029)
+    tr.update(done, mins(58.5))
+    assert tr.active["finished_at"] == mins(58.5)
+    assert tr.is_finished(done) is True and tr.is_running(done) is False
+    # released later: the end of the cycle is the real end, the program time stays separate
+    tr.touch(mins(80))
+    tr.update(st(3, (1, 11), phase=0), mins(80))
+    rec = tr.finished[0]
+    assert rec["end"] == mins(58.5) and rec["end_source"] == "finished" and rec["released_at"] == mins(80)
+    assert rec["duration_min"] == 58.5 and rec["program_min"] == 30.0 and rec["cooling_min"] == 28.5
+    assert [p["name"] for p in rec["phases"]] == ["Drying", "Comfort cooling • Finish", "Finish • Anti-crease"]
+    assert tr.typical_minutes(10050) == 30.0  # the program time, not the cooling
+    payload = tr._event_payload(rec)
+    assert payload["program_minutes"] == 30.0 and payload["cooling_minutes"] == 28.5 and payload["duration_minutes"] == 58.5
+    assert payload["program_ended_at"] == mins(30).isoformat()
+
+
+def test_washer_is_finished_at_zero_or_at_the_end_status():
+    tr = model.CycleTracker()
+    tr.update(st(1, (0, 0), prog=0, phase=0), mins(-1))
+    tr.update(st_phase(5, (0, 20), "Spin", 11010, prog=10047), T0)
+    zero = st_phase(5, (0, 0), "Spin", 11010, prog=10047)
+    tr.update(zero, mins(20))
+    assert tr.is_finished(zero) is True  # no cooling: zero is the end
+    end = st_phase(7, (0, 0), "Finish • Anti-crease", 11029, prog=10047)
+    tr.touch(mins(21))
+    tr.update(end, mins(21))
+    assert tr.finished[0]["end"] == mins(20) and tr.finished[0]["duration_min"] == 20.0
+
+
+def test_cooling_extended_again_is_not_finished():
+    tr = model.CycleTracker()
+    tr.update(st(1, (0, 0), prog=0, phase=0), mins(-1))
+    tr.update(st_phase(5, (0, 5), "Drying", 11018), T0)
+    tr.update(st_phase(5, (0, 0), "Drying", 11018), mins(5))
+    assert tr.active["finished_at"] == mins(5)
+    tr.update(st_phase(5, (0, 12), "Drying", 11018), mins(6))  # moisture: not dry yet
+    assert tr.active["finished_at"] is None and tr.active["zero_since"] is None
 
 
 for name, fn in list(globals().items()):

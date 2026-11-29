@@ -10,6 +10,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
+import aiohttp
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
@@ -24,6 +25,7 @@ from .const import (
     LAST_USED_DELAY_SECONDS,
     LAST_USED_REFRESH_MINUTES,
     LAST_USED_TYPES,
+    POLL_GRACE_MINUTES,
     POLL_INTERVAL_MINUTES,
 )
 from .model import CycleTracker, DeviceState, learn_names, parse_last_used, parse_state
@@ -100,6 +102,7 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
         self._name_attempts: set[tuple[str, int]] = set()
         self._name_tasks: dict[str, asyncio.Task] = {}
         self._consent_warned = False
+        self._last_poll_ok: datetime | None = None
         self._last_used_tasks: dict[str, asyncio.Task] = {}
         self._event_callbacks: dict[str, list[Callable[[str, dict[str, Any]], None]]] = {}
 
@@ -177,17 +180,39 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
     async def _async_update_data(self) -> dict[str, MieleDevice]:
         try:
             raw = await self.api.get_devices()
-            self._apply_devices(raw, notify=False, localized=True)
-            for fab in list(self.devices):
-                try:
-                    self.devices[fab].actions = await self.api.get_actions(fab)
-                except MieleApiError as err:
-                    _LOGGER.debug("actions for %s: %s", fab, err)
+        except MieleAuthError as err:
+            raise ConfigEntryAuthFailed(str(err)) from err
+        except (MieleApiError, TimeoutError, aiohttp.ClientError) as err:
+            # The cloud answers 502 or times out now and then. Keep the last values for a while
+            # instead of turning every entity unavailable (the SSE stream may still be fresh).
+            now = dt_util.utcnow()
+            if (
+                self.devices
+                and self._last_poll_ok is not None
+                and now - self._last_poll_ok < timedelta(minutes=POLL_GRACE_MINUTES)
+            ):
+                _LOGGER.debug("Poll failed, keeping the last values: %r", err)
+                return self.devices
+            raise UpdateFailed(f"{err!r}") from err
+        self._apply_devices(raw, notify=False, localized=True)
+        self._last_poll_ok = dt_util.utcnow()
+
+        # The rest is optional: a failure here must not make the entities unavailable.
+        for fab, dev in list(self.devices.items()):
+            try:
+                dev.actions = await self.api.get_actions(fab)
+                if dev.type_raw in SPIN_TYPES:
+                    dev.filling = await self.api.get_filling_levels(fab) or {}
+            except MieleAuthError as err:
+                raise ConfigEntryAuthFailed(str(err)) from err
+            except (MieleApiError, TimeoutError, aiohttp.ClientError) as err:
+                _LOGGER.debug("actions / filling levels for %s: %r", fab, err)
+        try:
             await self._refresh_last_used(stale_only=True)
         except MieleAuthError as err:
             raise ConfigEntryAuthFailed(str(err)) from err
-        except MieleApiError as err:
-            raise UpdateFailed(str(err)) from err
+        except (TimeoutError, aiohttp.ClientError) as err:
+            _LOGGER.debug("last used programs: %r", err)
         return self.devices
 
     # --------------------------------------------------------------------- SSE
@@ -370,8 +395,3 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
         if dev.tracker.reconcile(parse_last_used(raw), now=dt_util.utcnow()):
             self._save_soon()
         self._after_tracker(dev)
-        if dev.type_raw in SPIN_TYPES:
-            try:
-                dev.filling = await self.api.get_filling_levels(fab) or {}
-            except MieleApiError as err:
-                _LOGGER.debug("fillingLevels for %s: %s", fab, err)

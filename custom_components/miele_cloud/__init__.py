@@ -42,12 +42,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: MieleConfigEntry) -> boo
     # Persist `last_seen` and the active cycle when Home Assistant stops or the entry unloads.
     entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _flush))
     entry.async_on_unload(_flush)
+
+    # Reload only when the settings change. The entry is updated on every token refresh too
+    # (hourly); reloading then made all entities unavailable for a few seconds.
+    configured_language = entry.options.get(CONF_LANGUAGE, DEFAULT_LANGUAGE)
+
+    async def _options_updated(hass: HomeAssistant, updated: MieleConfigEntry) -> None:
+        if updated.options.get(CONF_LANGUAGE, DEFAULT_LANGUAGE) != configured_language:
+            await hass.config_entries.async_reload(updated.entry_id)
+
     entry.async_on_unload(entry.add_update_listener(_options_updated))
     return True
-
-
-async def _options_updated(hass: HomeAssistant, entry: MieleConfigEntry) -> None:
-    await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: MieleConfigEntry) -> bool:

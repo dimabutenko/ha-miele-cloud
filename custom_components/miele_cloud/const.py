@@ -16,6 +16,9 @@ LANGUAGES = ["en", "pl", "de", "da", "es", "fr", "it", "nb", "nl"]
 
 # Fallback poll; the SSE stream is the primary source of updates.
 POLL_INTERVAL_MINUTES = 5
+# A failed poll (the Miele cloud answers 502 or times out now and then) keeps the last values for
+# this long before the entities turn unavailable; the SSE stream usually keeps them fresh anyway.
+POLL_GRACE_MINUTES = 15
 # The SSE connection is recycled before the 1 h access token runs out.
 SSE_MAX_SECONDS = 50 * 60
 # `lastUsedPrograms` is persisted server side a little after the cycle ends.

@@ -59,6 +59,10 @@ def async_import_statistics(
         from homeassistant.components.recorder.statistics import async_add_external_statistics
     except ImportError:  # no recorder: nothing to write to
         return
+    try:  # newer Home Assistant wants the kind of mean stated; older does not know it
+        from homeassistant.components.recorder.models import StatisticMeanType
+    except ImportError:
+        StatisticMeanType = None  # noqa: N806
 
     offsets = offsets or {}
     for metric, (_, label, unit, unit_class, factor, offset_key) in METRICS.items():
@@ -79,6 +83,8 @@ def async_import_statistics(
             unit_of_measurement=unit,
         )
         meta["unit_class"] = unit_class  # required by newer Home Assistant, ignored by older
+        if StatisticMeanType is not None:
+            meta["mean_type"] = StatisticMeanType.NONE
         try:
             async_add_external_statistics(hass, meta, rows)
         except Exception:  # noqa: BLE001 - statistics must never break the integration

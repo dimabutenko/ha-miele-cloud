@@ -40,6 +40,9 @@ class MieleApi:
     ) -> None:
         self._oauth = session
         self._web = async_get_clientsession(hass)
+        # The stream and the poll can both find the token expired at the same moment; two
+        # simultaneous refreshes with one refresh token make the second one fail.
+        self._refresh_lock = asyncio.Lock()
         # Program/phase names are localised by the `language` query parameter
         # (the Accept-Language header is ignored by the REST endpoints).
         self._language = language
@@ -50,7 +53,8 @@ class MieleApi:
 
     async def _headers(self, accept: str = "application/json") -> dict[str, str]:
         try:
-            await self._oauth.async_ensure_token_valid()
+            async with self._refresh_lock:
+                await self._oauth.async_ensure_token_valid()
         except aiohttp.ClientResponseError as err:
             if err.status in (400, 401):
                 raise MieleAuthError(str(err)) from err
@@ -67,6 +71,7 @@ class MieleApi:
         *,
         json_body: Any = None,
         params: dict[str, Any] | None = None,
+        timeout: int = 30,
     ) -> Any:
         headers = await self._headers()
         async with self._web.request(
@@ -75,7 +80,7 @@ class MieleApi:
             headers=headers,
             json=json_body,
             params=params,
-            timeout=aiohttp.ClientTimeout(total=30),
+            timeout=aiohttp.ClientTimeout(total=timeout),
         ) as resp:
             if resp.status == 401:
                 raise MieleAuthError("401 Unauthorized")
@@ -86,7 +91,8 @@ class MieleApi:
             return await resp.json(content_type=None)
 
     async def get_devices(self) -> dict[str, Any]:
-        return await self._request("GET", "/devices", params=self._lang)
+        # The full list can take up to a minute when the cloud is slow.
+        return await self._request("GET", "/devices", params=self._lang, timeout=60)
 
     async def get_state(self, device_id: str) -> dict[str, Any]:
         return await self._request("GET", f"/devices/{device_id}/state", params=self._lang)
@@ -101,6 +107,22 @@ class MieleApi:
 
     async def get_filling_levels(self, device_id: str) -> dict[str, Any]:
         return await self._request("GET", f"/devices/{device_id}/fillingLevels")
+
+    async def probe(self, path: str) -> dict[str, Any]:
+        """A raw GET for the diagnostics: the status and the body, errors included."""
+        headers = await self._headers()
+        try:
+            async with self._web.get(
+                f"{API_BASE}{path}", headers=headers, timeout=aiohttp.ClientTimeout(total=60)
+            ) as resp:
+                text = await resp.text()
+                try:
+                    body: Any = json.loads(text)
+                except ValueError:
+                    body = text[:500]
+                return {"status": resp.status, "body": body}
+        except (TimeoutError, aiohttp.ClientError) as err:
+            return {"error": repr(err)}
 
     async def get_programs(self, device_id: str) -> list[dict[str, Any]]:
         return await self._request("GET", f"/devices/{device_id}/programs")

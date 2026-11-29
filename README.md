@@ -153,6 +153,13 @@ for them. Enable them if your washer reports the levels; the consumption of a wa
 5. For the cycle history, give the *appliance statistics* consent in the Miele app
    (the API answers 403 `MISSING_CONSENT` otherwise).
 
+## Diagnostics
+
+*Settings > Devices & services > Miele Cloud > the three dots > Download diagnostics* gives the raw answers of the Miele API for
+every appliance (`/devices/<serial>`, `ident`, `state`, `actions`, `programs`, `lastUsedPrograms`, `fillingLevels`,
+`failureDetails`, the short list) together with the stored cycle data, offsets and totals. Nothing secret is included. It is
+the quickest way to see what the cloud really reports for your appliances.
+
 ## Known limits of the cloud API
 
 - Program and phase names can be localised (option *Language of program names*: en, pl, de, da, es, fr, it, nb, nl);

@@ -180,7 +180,8 @@ TwinDos and other fill levels, the energy profile of the cycle history (`energyM
 A program or a program phase has a numeric id. When one shows up that is not in the lists of `const.py` (`KNOWN_PROGRAM_IDS`,
 `KNOWN_PHASE_IDS`), the integration fires `miele_cloud_unknown_id` once per id with `device`, `serial`, `type`, `model`, `kind`
 (`program` or `phase`), `id` and `name` (the name the API gave, in your language). It is meant for a message "go and look what this
-is on the appliance", so the id can be named in your dashboards and added to the lists.
+is on the appliance", so the id can be named in your dashboards and added to the lists. A phase is announced only while the
+appliance is in a cycle (status in use, pause or end of program); waiting states such as "Start Automatically" (id 11044) are not.
 
 ## Diagnostics
 

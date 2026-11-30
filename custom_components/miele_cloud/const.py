@@ -14,7 +14,8 @@ KNOWN_PROGRAM_IDS = frozenset({
     10047, 10055, 10042, 10053, 10057, 10065, 10067, 10066, 10069, 10070, 13926, 10059, 10058, 10036, 13996,
     13997, 10061, 10062,
 })
-KNOWN_PHASE_IDS = frozenset({11047, 11004, 11005, 11010, 11029, 11018, 11054, 11055, 11050})
+# 11044 is "Start Automatically": a waiting state with a selected program (status 3), not a step of a cycle.
+KNOWN_PHASE_IDS = frozenset({11047, 11004, 11005, 11010, 11029, 11018, 11054, 11055, 11050, 11044})
 
 API_BASE = "https://api.mcs3.miele.com/v1"
 OAUTH2_AUTHORIZE = "https://auth.domestic.miele-iot.com/partner/realms/mcs/protocol/openid-connect/auth"

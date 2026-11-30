@@ -37,6 +37,7 @@ from .model import (
     CycleTracker,
     DeviceState,
     learn_names,
+    phase_in_cycle,
     parse_failure,
     parse_last_used,
     parse_state,
@@ -325,7 +326,11 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
             ("program", state.program_id, state.program, KNOWN_PROGRAM_IDS),
             ("phase", state.phase_raw, state.phase, KNOWN_PHASE_IDS),
         ):
-            if not ident or ident in known or not dev.watcher.announce(f"unknown.{kind}.{ident}"):
+            if not ident or ident in known:
+                continue
+            if kind == "phase" and not phase_in_cycle(state.status_raw):
+                continue  # a waiting state, not a step: do not burn the one-time announcement
+            if not dev.watcher.announce(f"unknown.{kind}.{ident}"):
                 continue
             self._save_soon()
             self.hass.bus.async_fire(

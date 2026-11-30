@@ -248,6 +248,12 @@ def is_cooling(st: DeviceState) -> bool:
     return "cooling" in (st.phase_en or "").lower()
 
 
+def phase_in_cycle(status_raw: int | None) -> bool:
+    """True while the appliance is in a cycle (in use, pause, end of program): only then a phase is a step of a cycle.
+    Waiting states such as "Start Automatically" (status 3, program selected) are not announced as unknown steps."""
+    return status_raw in (5, 6, 7)
+
+
 def is_anti_crease(st: DeviceState) -> bool:
     """The crease guard after a dryer's (or a washer's) program: the drum turns now and then until
     the user confirms on the appliance. It is a phase the API reports ("Finish • Anti-crease")."""

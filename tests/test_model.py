@@ -589,6 +589,11 @@ def test_announce_once():
     assert model.ApiWatcher(w.to_dict()).announce("unknown.phase.1") is False
 
 
+def test_phase_in_cycle():
+    assert model.phase_in_cycle(5) and model.phase_in_cycle(6) and model.phase_in_cycle(7)
+    assert not model.phase_in_cycle(3) and not model.phase_in_cycle(1) and not model.phase_in_cycle(None)
+
+
 for name, fn in list(globals().items()):
     if name.startswith("test_"):
         fn()

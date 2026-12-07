@@ -144,13 +144,39 @@ to the control (the program control has type `WASHING_DRUM`).
 
 User requests: 20 start, 21 stop, 22 pause, 23 abort, 24 finalize, 211 add laundry, 220 save favourite. The control
 lists the ones possible right now (washer recording: 20 disappeared and 22, 23 appeared when the program started).
-Settings are written the same way to `PATCH /Appliances/{id}/Settings`. Not verified: whether the server accepts this
-from the integration's login.
+Settings go to `PATCH /Appliances/{id}/Settings` with `op` `replace` (not `add`) and path
+`$[?(@.id=='N')].value.value`. Each setting carries `isAdjustable` and `isVisible`; writing one with
+`isAdjustable: false` gives HTTP 403 `NOT_ADJUSTABLE` (checked 2026-12-07, dryer setting 187), so the login and the
+format reach the setting. A successful write is verified (2026-12-07): dryer brightness (99) 5 -> 1 -> 5, HTTP 204,
+the new value is in the next GET and arrives on the open stream, and the user saw the screen darken. Writes of
+other value types are not tried.
+
+Writable settings in the integration (agreed 2026-12-07): the allow list `SWITCH_SETTINGS`, `NUMBER_SETTINGS`,
+`SELECT_SETTINGS` of `mappi_model.py`, and only while `isAdjustable` and `isVisible`. Never written: 216, 217 (mains),
+267 (remote control: could not be switched back on from here), 268 (firmware updates), 275, 489 (PIN), 626 (cloud
+stage), 627 (country), 639 (buzzer test), 699, 710 (commissioning), 786 (damper type).
 
 Plan: implement in the integration first (entities to pick program and parameters plus a start action), the
 dashboard card later. Check `GET /devices/{id}/programs` first (it is part of the integration's diagnostics
 download). Writing through MAPPI breaks the "MAPPI is read-only" rule and needs the user's explicit approval;
 any test starts a real machine and needs the user present.
+
+### Program control, verified on the dryer (2026-12-07)
+
+All on `PATCH /Appliances/{id}/Controls/98` with `op` `add`, after the user armed remote start on the dryer (door
+closed):
+
+| Step | Result |
+|---|---|
+| parameter 118 (drying level) | 204; the app showed the new level (user) |
+| `/operation/id` 10016 -> 10001 -> 10016 | 202; parameters and duration follow the program |
+| user request 20 (start) | 204; phase 11054, requests became 22, 23 |
+| user request 23 (abort) | 204; phase 0, requests 220 only, public `mobile_start` off |
+
+- Without arming (door open, public `remote_control` off) a parameter write gave HTTP 502, `APPLIANCE_ERROR`, nothing
+  changed. Settings do not need arming.
+- Request 20 is listed only while armed; arming is needed again after an abort.
+- The washer showed no `WASHING_DRUM` control while idle; its program writes are not tried.
 
 ## Dryer
 

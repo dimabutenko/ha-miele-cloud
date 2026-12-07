@@ -76,6 +76,13 @@ class MappiSource:
             self.entry, data={**self.entry.data, CONF_MAPPI: login}
         )
 
+    async def write_setting(self, serial: str, setting_id: int, value: Any) -> None:
+        """The new value comes back through the stream."""
+        appliance = self.appliances.get(serial)
+        if appliance is None:
+            raise MappiError("the appliance is not known to the app API")
+        await self.api.write_setting(appliance.appliance_id, setting_id, value)
+
     def cycle_ended(self, serial: str) -> None:
         if appliance := self.appliances.get(serial):
             appliance.cycle_ended.set()

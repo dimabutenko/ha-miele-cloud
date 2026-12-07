@@ -188,9 +188,9 @@ appliance is in a cycle (status in use, pause or end of program); waiting states
 ## Miele app API (optional)
 
 The options of the integration offer a second login: to the API the Miele app itself uses, which knows more than the
-public one (TwinDos, program options, settings, counters). It is **undocumented** and may change without notice. It is
-only read, never written, and a failure there does not touch anything from the public API. The login was tried only with
-a Polish account.
+public one (TwinDos, program options, settings, counters). It is **undocumented** and may change without notice. The
+only thing written through it is an appliance setting that you change yourself, and a failure there does not touch
+anything from the public API. The login was tried only with a Polish account.
 
 What it adds, per appliance, as far as the appliance reports it:
 
@@ -201,7 +201,12 @@ What it adds, per appliance, as far as the appliance reports it:
   figure for that cycle;
 - *Appliance messages*: everything the appliance asks for (clean the filter, hygiene wash, refill TwinDos, ...) in one list;
 - the appliance's own counters: operating hours, total energy and water, hygiene counter, faults (disabled);
-- every other setting as a read-only sensor (disabled).
+- every other setting as a read-only sensor (disabled);
+- **settings you can change**, under *Configuration* on the device page, as switches, numbers and lists: sounds and
+  volumes, display, door, crease guard, water hardness, TwinDos doses, dryness adjustment and so on. Only settings of a
+  fixed list that the appliance marks as visible and adjustable; service and factory values are never written. One
+  that cannot be changed at the moment is unavailable. Writing was verified on a real appliance with the display
+  brightness only.
 
 *Appliance messages* has the texts in its attribute `messages` (Russian or English after the language of Home Assistant). To be
 told about each new one (replace the entity and the notify action with yours):

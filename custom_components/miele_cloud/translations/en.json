@@ -345,6 +345,127 @@
       },
       "initial_water": {
         "name": "Appliance water"
+      },
+      "app_set_99": {
+        "name": "Display brightness"
+      },
+      "app_set_188": {
+        "name": "Key tone volume"
+      },
+      "app_set_289": {
+        "name": "Signal tone volume"
+      },
+      "app_set_350": {
+        "name": "Water hardness"
+      },
+      "app_set_454": {
+        "name": "TwinDos 1 base dose"
+      },
+      "app_set_456": {
+        "name": "TwinDos 2 base dose"
+      },
+      "app_set_458": {
+        "name": "Cooling temperature"
+      },
+      "app_set_461": {
+        "name": "Maximum spin speed"
+      },
+      "app_set_480": {
+        "name": "TwinDos 1 level correction"
+      },
+      "app_set_481": {
+        "name": "TwinDos 2 level correction"
+      },
+      "app_set_544": {
+        "name": "Dryness adjustment, Automatic"
+      },
+      "app_set_545": {
+        "name": "Dryness adjustment, cotton"
+      },
+      "app_set_546": {
+        "name": "Dryness adjustment, easy care"
+      },
+      "app_set_619": {
+        "name": "Program end melody volume"
+      }
+    },
+    "switch": {
+      "app_set_187": {
+        "name": "Key tone"
+      },
+      "app_set_315": {
+        "name": "SuperVision"
+      },
+      "app_set_316": {
+        "name": "SuperVision in standby"
+      },
+      "app_set_447": {
+        "name": "Crease guard"
+      },
+      "app_set_520": {
+        "name": "Memory"
+      },
+      "app_set_548": {
+        "name": "ComfortOpen"
+      },
+      "app_set_550": {
+        "name": "Door light"
+      },
+      "app_set_564": {
+        "name": "Cool down the water"
+      },
+      "app_set_566": {
+        "name": "Low water pressure"
+      },
+      "app_set_618": {
+        "name": "Program end melody"
+      },
+      "app_set_682": {
+        "name": "SmartStart"
+      },
+      "app_set_698": {
+        "name": "Switch-on safety lock"
+      },
+      "app_set_730": {
+        "name": "Temperature reduction"
+      },
+      "app_set_731": {
+        "name": "Allergy mode"
+      },
+      "app_set_1050": {
+        "name": "Sounds"
+      }
+    },
+    "select": {
+      "app_set_16": {
+        "name": "Proximity sensor"
+      },
+      "app_set_191": {
+        "name": "Display language"
+      },
+      "app_set_324": {
+        "name": "Time format"
+      },
+      "app_set_446": {
+        "name": "Crease guard duration"
+      },
+      "app_set_452": {
+        "name": "Airway cleaning indicator"
+      },
+      "app_set_460": {
+        "name": "Heating power"
+      },
+      "app_set_466": {
+        "name": "Water inlet"
+      },
+      "app_set_622": {
+        "name": "Clean machine duration"
+      },
+      "app_set_674": {
+        "name": "Extra rinse level"
+      },
+      "app_set_708": {
+        "name": "Soak duration"
       }
     }
   },

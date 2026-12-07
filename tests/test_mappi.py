@@ -202,6 +202,31 @@ def test_notifications():
     assert [n["id"] for n in m.parse_appliance(tree.data).notifications] == [999]
 
 
+def test_writable_settings():
+    values = m._values(
+        [
+            {"id": 187, "isAdjustable": True, "isVisible": True, "value": {"value": True}},
+            {"id": 288, "isAdjustable": False, "isVisible": True, "value": {"value": True}},
+            {"id": 99, "isAdjustable": True, "isVisible": True, "value": {"value": 5, "minValue": 1, "maxValue": 10, "stepSize": 1}},
+            {
+                "id": 446,
+                "dataFormat": "MINUTES_AS_HH_MM",
+                "isAdjustable": True,
+                "isVisible": True,
+                "value": {"value": 60, "possibleValues": [{"value": 30}, {"value": 60}, {"value": 90, "isDisabled": True}]},
+            },
+        ]
+    )
+    assert m.writable(values[187]) and not m.writable(values[288]) and not m.writable(None)
+    assert (values[99].minimum, values[99].maximum, values[99].step) == (1, 10, 1)
+    assert m.setting_options(values[446]) == {"30 min": 30, "60 min": 60}
+    kept, dropped = m.sanitize([{"id": 324, "dataFormat": "STRINGUTF8"}, {"id": 900, "dataFormat": "STRINGUTF8"}])
+    assert "dataFormat" in kept and "dataFormat" not in dropped
+    # service and factory values stay out, whatever the server says about them
+    allowed = {*m.SWITCH_SETTINGS, *m.NUMBER_SETTINGS, *m.SELECT_SETTINGS}
+    assert not allowed & {216, 217, 267, 268, 275, 489, 626, 627, 639, 699, 710, 786}
+
+
 if __name__ == "__main__":
     tests = [v for k, v in dict(globals()).items() if k.startswith("test_")]
     for test in tests:

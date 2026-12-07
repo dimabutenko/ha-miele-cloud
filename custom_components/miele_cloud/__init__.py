@@ -12,7 +12,8 @@ from .const import CONF_LANGUAGE, CONF_MAPPI, DEFAULT_LANGUAGE, DOMAIN
 from .coordinator import MieleConfigEntry, MieleCoordinator
 from .mappi import MappiSource
 
-PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.BUTTON, Platform.EVENT, Platform.NUMBER]
+PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.BUTTON, Platform.EVENT, Platform.NUMBER,
+             Platform.SELECT, Platform.SWITCH]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: MieleConfigEntry) -> bool:

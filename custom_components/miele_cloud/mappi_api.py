@@ -153,6 +153,29 @@ class MappiApi:
     ) -> AsyncIterator[tuple[str, str]]:
         return self.stream(f"/Appliances/{appliance_id}?verbose={','.join(SECTIONS)}", max_seconds)
 
+    async def write_setting(self, appliance_id: str, setting_id: int, value: Any) -> None:
+        """Change one setting of the appliance (the same request the app sends)."""
+        headers = await self._headers("application/json")
+        body = [{"op": "replace", "path": f"$[?(@.id=='{setting_id}')].value.value", "value": value}]
+        try:
+            async with self._web.patch(
+                f"https://{self._login['rest_host']}/Appliances/{appliance_id}/Settings",
+                json=body,
+                headers=headers,
+                timeout=aiohttp.ClientTimeout(total=30),
+                allow_redirects=False,
+            ) as resp:
+                if resp.status in (200, 202, 204):
+                    return
+                # A refusal ("NOT_ADJUSTABLE") is HTTP 403 too, so it says nothing about the login.
+                try:
+                    reason = (await resp.json(content_type=None)).get("errorId")
+                except (ValueError, AttributeError):
+                    reason = None
+                raise MappiError(f"HTTP {resp.status} {reason or ''}".strip())
+        except (TimeoutError, aiohttp.ClientError) as err:
+            raise MappiError(type(err).__name__) from err
+
     async def get_consumption(self, appliance_id: str) -> Any:
         headers = await self._headers("application/json")
         try:

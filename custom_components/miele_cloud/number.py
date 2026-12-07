@@ -10,6 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import LAST_USED_TYPES, WATER_TYPES
+from .app_entities import async_add_app_numbers
 from .coordinator import MieleConfigEntry, MieleCoordinator, MieleDevice
 from .entity import MieleEntity, async_add_for_devices
 
@@ -88,3 +89,4 @@ async def async_setup_entry(
         return [MieleNumber(coordinator, dev.fab, d) for d in NUMBERS if dev.type_raw in d.types]
 
     async_add_for_devices(hass, entry, async_add_entities, factory)
+    async_add_app_numbers(entry, async_add_entities)

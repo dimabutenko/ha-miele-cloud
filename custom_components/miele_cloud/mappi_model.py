@@ -28,6 +28,8 @@ _DROPPED = "_dropped"
 _NETWORK_CONTROLS = {"COM_BASE", "COM_SETTINGS", "BLUETOOTH", "WIFI"}
 # IP address, security, SSID, DNS 1/2, gateway, netmask.
 _NETWORK_IDS = {183, 280, 302, 521, 522, 523, 524}
+# Language, time format, airway indicator: lists the dryer declares as free text.
+_TEXT_LISTS = {191, 324, 452}
 _NETWORK_TEXT = re.compile(
     r"\b(?:\d{1,3}\.){3}\d{1,3}\b|\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b", re.IGNORECASE
 )
@@ -132,7 +134,8 @@ def _is_network(item: dict[str, Any]) -> bool:
     return (
         item.get("id") in _NETWORK_IDS
         or data_format.startswith("WIFI")
-        or data_format == "STRINGUTF8"  # free text: addresses and names, nothing else
+        # free text: addresses and names
+        or (data_format == "STRINGUTF8" and item.get("id") not in _TEXT_LISTS)
     )
 
 
@@ -288,6 +291,12 @@ class Value:
     name: str | None
     value: Any
     label: str | None = None  # the appliance's own wording of a value from a list
+    adjustable: bool = False  # the server accepts a write right now
+    visible: bool = False  # the appliance shows it in its own menus
+    choices: list[tuple[Any, str | None]] = field(default_factory=list)
+    minimum: float | None = None
+    maximum: float | None = None
+    step: float | None = None
 
 
 @dataclass
@@ -314,15 +323,31 @@ def _values(items: Any) -> dict[int, Value]:
     for item in items if isinstance(items, list) else []:
         if not isinstance(item, dict) or item.get(_DROPPED) or not isinstance(item.get("id"), int):
             continue
-        value, label = item.get("value"), None
+        value, label, limits, choices = item.get("value"), None, {}, []
         if isinstance(value, dict):
+            limits = value
             possible = value.get("possibleValues")
             value = value.get("value")
             for choice in possible if isinstance(possible, list) else []:
-                if isinstance(choice, dict) and choice.get("value") == value:
+                if not isinstance(choice, dict):
+                    continue
+                if choice.get("value") == value:
                     label = choice.get("name")
-                    break
-        result[item["id"]] = Value(item["id"], item.get("dataFormat"), item.get("name"), value, label)
+                if not choice.get("isDisabled"):
+                    choices.append((choice.get("value"), choice.get("name")))
+        result[item["id"]] = Value(
+            item["id"],
+            item.get("dataFormat"),
+            item.get("name"),
+            value,
+            label,
+            adjustable=item.get("isAdjustable") is True,
+            visible=item.get("isVisible") is True,
+            choices=choices,
+            minimum=limits.get("minValue"),
+            maximum=limits.get("maxValue"),
+            step=limits.get("stepSize"),
+        )
     return result
 
 
@@ -583,6 +608,34 @@ EXTRAS = {
     154: "rinsing_plus", 155: "single_wash", 156: "soak", 362: "dry_care_40", 364: "gentle_plus",
     365: "hygiene_plus", 496: "pre_iron", 497: "single_dry", 499: "stains",
 }
+
+
+# Settings that may be written, by the kind of entity. An allow list: the server also marks service and
+# factory values as adjustable (mains voltage, damper type, buzzer test), and switching remote control off
+# from here could not be undone from here. Names of the ids: `ParameterId` of the app.
+SWITCH_SETTINGS = (187, 315, 316, 447, 520, 548, 550, 564, 566, 618, 682, 698, 730, 731, 1050)
+NUMBER_SETTINGS = (99, 188, 289, 350, 454, 456, 458, 461, 480, 481, 544, 545, 546, 619)
+SELECT_SETTINGS = (16, 191, 324, 446, 452, 460, 466, 622, 674, 708)
+
+
+def writable(item: Value | None) -> bool:
+    return item is not None and item.adjustable and item.visible
+
+
+def setting_options(item: Value) -> dict[str, Any]:
+    """{text shown in a select: value to write}."""
+    options: dict[str, Any] = {}
+    for value, name in item.choices:
+        if name is None:
+            if item.data_format == "MINUTES_AS_HH_MM":
+                name = f"{value} min"
+            elif item.data_format == "MILLIWATT_AS_WATT":
+                name = f"{value // 1000} W"
+            else:
+                name = str(value)
+        name = name.strip()
+        options[name if name not in options else f"{name} ({value})"] = value
+    return options
 
 
 def number(values: dict[int, Value], ident: int, divisor: int = 1) -> float | None:

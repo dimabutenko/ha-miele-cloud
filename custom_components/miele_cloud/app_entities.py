@@ -10,7 +10,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from homeassistant.components.binary_sensor import BinarySensorEntity
+from homeassistant.components.number import NumberEntity
+from homeassistant.components.select import SelectEntity
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
+from homeassistant.components.switch import SwitchEntity
 from homeassistant.const import (
     PERCENTAGE,
     EntityCategory,
@@ -22,12 +25,25 @@ from homeassistant.const import (
     UnitOfVolume,
 )
 from homeassistant.core import callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import DRYING_TYPES, SPIN_TYPES
 from .coordinator import MieleConfigEntry, MieleCoordinator, MieleDevice
 from .entity import MieleEntity
-from .mappi_model import EXTRAS, Value, consumption_total, message_text, number
+from .mappi_api import MappiError
+from .mappi_model import (
+    EXTRAS,
+    NUMBER_SETTINGS,
+    SELECT_SETTINGS,
+    SWITCH_SETTINGS,
+    Value,
+    consumption_total,
+    message_text,
+    number,
+    setting_options,
+    writable,
+)
 
 # Settings that have an entity of their own (or feed an existing one).
 _NAMED_SETTINGS = {454, 455, 456, 457, 458, 480, 481}
@@ -39,6 +55,7 @@ _SETTING_UNITS = {
     "SECONDS_AS_HH_MM": UnitOfTime.SECONDS,
     "RPM": "rpm",
     "HERTZ": UnitOfFrequency.HERTZ,
+    "WATER_HARDNESS_DH": "\u00b0dH",
 }
 
 
@@ -56,6 +73,7 @@ class AppDescription:
     precision: int | None = None
     category: EntityCategory | None = None
     enabled: bool = True
+    setting: int | None = None  # the setting a switch, number or select writes
 
 
 def _text(item: Value | None) -> Any:
@@ -291,6 +309,26 @@ def _binary_descriptions(d: MieleDevice) -> list[AppDescription]:
     return result
 
 
+def _writable_descriptions(ids: tuple[int, ...], fits: Callable[[Value], bool]):
+    """One entity for every setting of `ids` that the appliance lets be changed."""
+
+    def _descriptions(d: MieleDevice) -> list[AppDescription]:
+        return [
+            AppDescription(
+                key=f"app_set_{ident}",
+                value=lambda d, ident=ident: d.app.settings[ident].value,
+                exists=lambda d: True,
+                unit=_SETTING_UNITS.get(d.app.settings[ident].data_format),
+                category=EntityCategory.CONFIG,
+                setting=ident,
+            )
+            for ident in ids
+            if writable(d.app.settings.get(ident)) and fits(d.app.settings[ident])
+        ]
+
+    return _descriptions
+
+
 class _AppEntity(MieleEntity):
     def __init__(self, coordinator: MieleCoordinator, fab: str, description: AppDescription) -> None:
         super().__init__(coordinator, fab, description.key)
@@ -382,6 +420,85 @@ def _async_add(
 
     entry.async_on_unload(coordinator.async_add_listener(_add))
     _add()
+
+
+class _AppSetting(_AppEntity):
+    """A setting of the appliance that can be changed from here."""
+
+    @property
+    def available(self) -> bool:
+        return super().available and writable(self.device.app.settings.get(self._description.setting))
+
+    @property
+    def item(self) -> Value:
+        return self.device.app.settings[self._description.setting]
+
+    async def _write(self, value: Any) -> None:
+        mappi = self.coordinator.mappi
+        try:
+            if mappi is None:
+                raise MappiError("not logged in")
+            await mappi.write_setting(self._fab, self._description.setting, value)
+        except MappiError as err:
+            raise HomeAssistantError(f"The setting was not changed: {err}") from err
+
+
+class AppSwitch(_AppSetting, SwitchEntity):
+    @property
+    def is_on(self) -> bool | None:
+        return self.item.value is True if self.available else None
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self._write(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._write(False)
+
+
+class AppNumber(_AppSetting, NumberEntity):
+    def __init__(self, coordinator: MieleCoordinator, fab: str, description: AppDescription) -> None:
+        super().__init__(coordinator, fab, description)
+        self._attr_native_unit_of_measurement = description.unit
+        item = self.item
+        self._attr_native_min_value = item.minimum
+        self._attr_native_max_value = item.maximum
+        self._attr_native_step = item.step or 1
+
+    @property
+    def native_value(self) -> float | None:
+        return self.item.value if self.available else None
+
+    async def async_set_native_value(self, value: float) -> None:
+        await self._write(int(round(value)))
+
+
+class AppSelect(_AppSetting, SelectEntity):
+    @property
+    def options(self) -> list[str]:
+        return list(setting_options(self.item)) if self.available else []
+
+    @property
+    def current_option(self) -> str | None:
+        if not self.available:
+            return None
+        current = self.item.value
+        return next((text for text, value in setting_options(self.item).items() if value == current), None)
+
+    async def async_select_option(self, option: str) -> None:
+        await self._write(setting_options(self.item)[option])
+
+
+def async_add_app_switches(entry: MieleConfigEntry, add: AddConfigEntryEntitiesCallback) -> None:
+    _async_add(entry, add, _writable_descriptions(SWITCH_SETTINGS, lambda i: isinstance(i.value, bool)), AppSwitch)
+
+
+def async_add_app_numbers(entry: MieleConfigEntry, add: AddConfigEntryEntitiesCallback) -> None:
+    fits = lambda i: i.minimum is not None and i.maximum is not None
+    _async_add(entry, add, _writable_descriptions(NUMBER_SETTINGS, fits), AppNumber)
+
+
+def async_add_app_selects(entry: MieleConfigEntry, add: AddConfigEntryEntitiesCallback) -> None:
+    _async_add(entry, add, _writable_descriptions(SELECT_SETTINGS, lambda i: bool(i.choices)), AppSelect)
 
 
 def async_add_app_sensors(entry: MieleConfigEntry, add: AddConfigEntryEntitiesCallback) -> None:

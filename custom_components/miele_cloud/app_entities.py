@@ -26,9 +26,10 @@ from homeassistant.const import (
 )
 from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DRYING_TYPES, SPIN_TYPES
+from .const import DOMAIN, DRYING_TYPES, SPIN_TYPES
 from .coordinator import MieleConfigEntry, MieleCoordinator, MieleDevice
 from .entity import MieleEntity
 from .mappi_api import MappiError
@@ -38,6 +39,7 @@ from .mappi_model import (
     SELECT_SETTINGS,
     SWITCH_SETTINGS,
     Value,
+    catalog_name,
     consumption_total,
     message_text,
     number,
@@ -47,6 +49,11 @@ from .mappi_model import (
 
 # Settings that have an entity of their own (or feed an existing one).
 _NAMED_SETTINGS = {454, 455, 456, 457, 458, 480, 481}
+# Read-only sensors that show a setting under their own name; all others are `app_setting_<id>`.
+_SETTING_SENSORS = {
+    454: "app_twindos_1_dose", 456: "app_twindos_2_dose", 458: "app_cooling_temperature",
+    480: "twindos_1_level", 481: "twindos_2_level",  # of sensor.py, which does not create them again
+}
 _SETTING_UNITS = {
     "PERCENT": PERCENTAGE,
     "MILLILITER": UnitOfVolume.MILLILITERS,
@@ -76,10 +83,14 @@ class AppDescription:
     setting: int | None = None  # the setting a switch, number or select writes
 
 
-def _text(item: Value | None) -> Any:
+def _text(item: Value | None, language: str | None = None) -> Any:
     """The state of a value of any kind."""
     if item is None or item.value is None:
         return None
+    if isinstance(item.value, str):
+        # A language without a catalogue takes Miele's text, and English where there is none.
+        if name := catalog_name("value", item.value, language if language or item.label else "en"):
+            return name
     if item.label:
         return item.label[:255]
     if isinstance(item.value, bool):
@@ -92,7 +103,7 @@ def _text(item: Value | None) -> Any:
 
 
 def _setting(ident: int) -> Callable[[MieleDevice], Any]:
-    return lambda d: _text(d.app.settings.get(ident))
+    return lambda d: _text(d.app.settings.get(ident), d.catalog)
 
 
 def _parameter(d: MieleDevice, ident: int) -> Value | None:
@@ -112,11 +123,16 @@ def _extras(d: MieleDevice) -> dict[str, Value]:
     return {key: item for ident, key in EXTRAS.items() if (item := _parameter(d, ident))}
 
 
+def _extra_name(d: MieleDevice, key: str, item: Value) -> str:
+    washer = catalog_name("extra_washer", item.id, d.catalog) if d.type_raw in SPIN_TYPES else None
+    return washer or catalog_name("extra", item.id, d.catalog) or item.name or key
+
+
 def _extras_state(d: MieleDevice) -> str | None:
     found = _extras(d)
     if not found:
         return None
-    active = [item.name or key for key, item in found.items() if item.value is True]
+    active = [_extra_name(d, key, item) for key, item in found.items() if item.value is True]
     return ", ".join(active)[:255] if active else "none"
 
 
@@ -202,13 +218,13 @@ SENSORS: tuple[AppDescription, ...] = (
     ),
     AppDescription(
         key="app_soiling",
-        value=lambda d: _text(_parameter(d, 292)),
+        value=lambda d: _text(_parameter(d, 292), d.catalog),
         attrs=lambda d: _code(_parameter(d, 292)),
         exists=lambda d: d.type_raw in SPIN_TYPES,
     ),
     AppDescription(
         key="app_twindos_choice",
-        value=lambda d: _text(_parameter(d, 668)),
+        value=lambda d: _text(_parameter(d, 668), d.catalog),
         attrs=lambda d: {
             **_code(_parameter(d, 668)),
             "compartment_1": _flag(d, 669),
@@ -264,15 +280,35 @@ SENSORS: tuple[AppDescription, ...] = (
 )
 
 
+def _sensor_key(ident: int) -> str:
+    return _SETTING_SENSORS.get(ident, f"app_setting_{ident}")
+
+
+# The kinds of control: their settings and what the value has to look like.
+_SWITCHES = (SWITCH_SETTINGS, lambda i: isinstance(i.value, bool))
+_NUMBERS = (NUMBER_SETTINGS, lambda i: i.minimum is not None and i.maximum is not None)
+_SELECTS = (SELECT_SETTINGS, lambda i: bool(i.choices))
+
+
+def _controls_of(d: MieleDevice, ids: tuple[int, ...], fits: Callable[[Value], bool]) -> list[int]:
+    """The settings of `ids` that the appliance lets be changed."""
+    return [i for i in ids if writable(d.app.settings.get(i)) and fits(d.app.settings[i])]
+
+
 def _sensor_descriptions(d: MieleDevice) -> list[AppDescription]:
-    """The fixed sensors that apply, and one for every other setting of the appliance."""
-    result = [desc for desc in SENSORS if desc.exists(d)]
+    """The fixed sensors that apply, and one for every other setting of the appliance.
+
+    A setting with a switch, number or list gets none: it would show the same value twice.
+    """
+    controlled = {i for kind in (_SWITCHES, _NUMBERS, _SELECTS) for i in _controls_of(d, *kind)}
+    replaced = {_sensor_key(i) for i in controlled}
+    result = [desc for desc in SENSORS if desc.key not in replaced and desc.exists(d)]
     for ident, item in d.app.settings.items():
-        if ident in _NAMED_SETTINGS:
+        if ident in _NAMED_SETTINGS or ident in controlled:
             continue
         result.append(
             AppDescription(
-                key=f"app_setting_{ident}",
+                key=_sensor_key(ident),
                 translation_key="app_setting",
                 placeholders={"name": f"{item.name.strip()} ({ident})" if item.name else str(ident)},
                 value=_setting(ident),
@@ -292,7 +328,7 @@ def _binary_descriptions(d: MieleDevice) -> list[AppDescription]:
             AppDescription(
                 key="app_cap",
                 value=lambda d: _flag(d, 46),
-                attrs=lambda d: {"type": _text(_parameter(d, 47)), **_code(_parameter(d, 47))},
+                attrs=lambda d: {"type": _text(_parameter(d, 47), d.catalog), **_code(_parameter(d, 47))},
                 exists=lambda d: True,
             )
         )
@@ -310,7 +346,7 @@ def _binary_descriptions(d: MieleDevice) -> list[AppDescription]:
 
 
 def _writable_descriptions(ids: tuple[int, ...], fits: Callable[[Value], bool]):
-    """One entity for every setting of `ids` that the appliance lets be changed."""
+    """One entity for every setting of `_controls_of`."""
 
     def _descriptions(d: MieleDevice) -> list[AppDescription]:
         return [
@@ -322,8 +358,7 @@ def _writable_descriptions(ids: tuple[int, ...], fits: Callable[[Value], bool]):
                 category=EntityCategory.CONFIG,
                 setting=ident,
             )
-            for ident in ids
-            if writable(d.app.settings.get(ident)) and fits(d.app.settings[ident])
+            for ident in _controls_of(d, ids, fits)
         ]
 
     return _descriptions
@@ -425,6 +460,14 @@ def _async_add(
 class _AppSetting(_AppEntity):
     """A setting of the appliance that can be changed from here."""
 
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        # The read-only sensor of the same setting, registered by an earlier version, goes away.
+        registry = er.async_get(self.hass)
+        unique_id = f"{self._fab}_{_sensor_key(self._description.setting)}"
+        if entity_id := registry.async_get_entity_id("sensor", DOMAIN, unique_id):
+            registry.async_remove(entity_id)
+
     @property
     def available(self) -> bool:
         return super().available and writable(self.device.app.settings.get(self._description.setting))
@@ -474,31 +517,34 @@ class AppNumber(_AppSetting, NumberEntity):
 
 class AppSelect(_AppSetting, SelectEntity):
     @property
+    def _choices(self) -> dict[str, Any]:
+        return setting_options(self.item, self.device.catalog)
+
+    @property
     def options(self) -> list[str]:
-        return list(setting_options(self.item)) if self.available else []
+        return list(self._choices) if self.available else []
 
     @property
     def current_option(self) -> str | None:
         if not self.available:
             return None
         current = self.item.value
-        return next((text for text, value in setting_options(self.item).items() if value == current), None)
+        return next((text for text, value in self._choices.items() if value == current), None)
 
     async def async_select_option(self, option: str) -> None:
-        await self._write(setting_options(self.item)[option])
+        await self._write(self._choices[option])
 
 
 def async_add_app_switches(entry: MieleConfigEntry, add: AddConfigEntryEntitiesCallback) -> None:
-    _async_add(entry, add, _writable_descriptions(SWITCH_SETTINGS, lambda i: isinstance(i.value, bool)), AppSwitch)
+    _async_add(entry, add, _writable_descriptions(*_SWITCHES), AppSwitch)
 
 
 def async_add_app_numbers(entry: MieleConfigEntry, add: AddConfigEntryEntitiesCallback) -> None:
-    fits = lambda i: i.minimum is not None and i.maximum is not None
-    _async_add(entry, add, _writable_descriptions(NUMBER_SETTINGS, fits), AppNumber)
+    _async_add(entry, add, _writable_descriptions(*_NUMBERS), AppNumber)
 
 
 def async_add_app_selects(entry: MieleConfigEntry, add: AddConfigEntryEntitiesCallback) -> None:
-    _async_add(entry, add, _writable_descriptions(SELECT_SETTINGS, lambda i: bool(i.choices)), AppSelect)
+    _async_add(entry, add, _writable_descriptions(*_SELECTS), AppSelect)
 
 
 def async_add_app_sensors(entry: MieleConfigEntry, add: AddConfigEntryEntitiesCallback) -> None:

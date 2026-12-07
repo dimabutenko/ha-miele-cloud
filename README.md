@@ -194,14 +194,14 @@ anything from the public API. The login was tried only with a Polish account.
 
 What it adds, per appliance, as far as the appliance reports it:
 
-- TwinDos: fill level (in the existing *TwinDos 1 / 2 level*), detergent, base dose, container state (a raw code), detergent
-  used by the last wash and in total;
+- TwinDos: fill level and dispensing quantity (as numbers you can change, which replace the sensors *TwinDos 1 / 2
+  level*), detergent, container state (a raw code), detergent used by the last wash and in total;
 - the selected program: maximum load, the load the washer detected, the dryness the dryer has reached so far, soiling degree, TwinDos selection, cap, extras (one list; one switch-like sensor each, disabled);
 - the dryer's *Current energy*, and with it its *Energy total*; after a cycle the totals are topped up with the appliance's own
   figure for that cycle;
 - *Appliance messages*: everything the appliance asks for (clean the filter, hygiene wash, refill TwinDos, ...) in one list;
 - the appliance's own counters: operating hours, total energy and water, hygiene counter, faults (disabled);
-- every other setting as a read-only sensor (disabled);
+- every setting that cannot be changed from here as a read-only sensor (disabled);
 - **settings you can change**, under *Configuration* on the device page, as switches, numbers and lists: sounds and
   volumes, display, door, crease guard, water hardness, TwinDos doses, dryness adjustment and so on. Only settings of a
   fixed list that the appliance marks as visible and adjustable; service and factory values are never written. One
@@ -227,7 +227,8 @@ actions:
       message: "{{ trigger.to_state.attributes.friendly_name }}: {{ new | join(', ') }}"
 ```
 
-Names of values (detergents, extras) are the ones Miele sends in the language chosen for the integration.
+Names of values (detergents, soiling, extras, lists of settings) come with the integration in English and Russian
+(see *Names* below); with another language chosen they are the ones Miele sends.
 
 ## Diagnostics
 
@@ -238,8 +239,11 @@ the quickest way to see what the cloud really reports for your appliances.
 
 ## Known limits of the cloud API
 
-- Program and phase names can be localised (option *Language of program names*: en, pl, de, da, es, fr, it, nb, nl);
-  statuses stay English (translated by the integration).
+- Names: the integration keeps its own catalogue in `custom_components/miele_cloud/names/` (English as the Miele app
+  words it, Russian translated from that English): programs, phases, values and appliance messages of washers and
+  dryers. Choose it with the option *Language of names* (`en`, `ru`); `program_id`, `phase_id`, `program_key` and
+  `phase_key` do not depend on it. A code the catalogue does not have keeps Miele's text. With another language (pl,
+  de, da, es, fr, it, nb, nl) program and phase names are Miele's own.
 - `ecoFeedback` (live water/energy of the running cycle) is reported by the washer only, not by the dryer;
   per finished cycle the consumption comes from the history (calculated values, not measured).
 - Starting a program (`PUT /programs`) needs the appliance set to *MobileStart* and is not exposed yet.

@@ -38,16 +38,16 @@
         "state": {
           "off": "Off",
           "on": "On",
-          "programmed": "Programmed",
+          "programmed": "Programme selected",
           "waiting_to_start": "Waiting to start",
           "in_use": "In use",
-          "pause": "Paused",
-          "end_of_cycle": "End of cycle",
-          "failure": "Failure",
-          "interrupted": "Interrupted",
+          "pause": "Pause",
+          "end_of_cycle": "Finished",
+          "failure": "Fault",
+          "interrupted": "Cancelled",
           "idle": "Idle",
           "rinse_hold": "Rinse hold",
-          "service": "Service",
+          "service": "Settings",
           "superfreezing": "Super freezing",
           "supercooling": "Super cooling",
           "superheating": "Super heating",
@@ -56,10 +56,10 @@
         }
       },
       "program": {
-        "name": "Program"
+        "name": "Programme"
       },
       "program_phase": {
-        "name": "Program phase"
+        "name": "Programme phase"
       },
       "remaining_time": {
         "name": "Remaining time"
@@ -80,7 +80,7 @@
         "name": "Drying level"
       },
       "last_cycle_program": {
-        "name": "Last cycle program"
+        "name": "Last cycle programme"
       },
       "last_cycle_start": {
         "name": "Last cycle start"
@@ -131,7 +131,7 @@
         "name": "Temperature"
       },
       "program_type": {
-        "name": "Program type"
+        "name": "Programme type"
       },
       "failure_message": {
         "name": "Failure message"
@@ -179,7 +179,7 @@
         "name": "TwinDos selection"
       },
       "app_extras": {
-        "name": "Program extras",
+        "name": "Programme extras",
         "state": {
           "none": "None"
         }
@@ -215,10 +215,10 @@
         "name": "Dryness reached",
         "state": {
           "none": "Still damp",
-          "hand_iron_2": "Hand iron ••",
-          "hand_iron_1": "Hand iron •",
-          "normal": "Normal",
-          "normal_plus": "Normal plus",
+          "hand_iron_2": "Hand iron",
+          "hand_iron_1": "Hand iron plus",
+          "normal": "Cupboard Dry",
+          "normal_plus": "Cupboard Dry plus",
           "extra_dry": "Extra dry"
         }
       },
@@ -229,7 +229,7 @@
         }
       },
       "app_cooling_temperature": {
-        "name": "Cooling temperature"
+        "name": "Cooling down temperature"
       }
     },
     "binary_sensor": {
@@ -246,19 +246,19 @@
         "name": "Remote control"
       },
       "mobile_start": {
-        "name": "Mobile start"
+        "name": "MobileStart"
       },
       "running": {
         "name": "Running"
       },
       "finished": {
-        "name": "Program finished"
+        "name": "Programme finished"
       },
       "smart_grid": {
         "name": "Smart Grid"
       },
       "anti_crease": {
-        "name": "Crease guard"
+        "name": "Anti-crease"
       },
       "app_cap": {
         "name": "Cap"
@@ -267,7 +267,7 @@
         "name": "Quick"
       },
       "app_extra_eco": {
-        "name": "Energy saving"
+        "name": "Save energy"
       },
       "app_extra_extra_quiet": {
         "name": "Extra quiet"
@@ -279,7 +279,7 @@
         "name": "Rinse hold"
       },
       "app_extra_rinsing_plus": {
-        "name": "Rinsing plus"
+        "name": "Rinse plus"
       },
       "app_extra_single_wash": {
         "name": "SingleWash"
@@ -291,7 +291,7 @@
         "name": "DryCare 40"
       },
       "app_extra_gentle_plus": {
-        "name": "Gentle plus"
+        "name": "Gentle tumble"
       },
       "app_extra_hygiene_plus": {
         "name": "Hygiene plus"
@@ -347,46 +347,46 @@
         "name": "Appliance water"
       },
       "app_set_99": {
-        "name": "Display brightness"
+        "name": "Brightness"
       },
       "app_set_188": {
         "name": "Key tone volume"
       },
       "app_set_289": {
-        "name": "Signal tone volume"
+        "name": "Signal tones"
       },
       "app_set_350": {
         "name": "Water hardness"
       },
       "app_set_454": {
-        "name": "TwinDos 1 base dose"
+        "name": "TwinDos 1 dispensing quantity"
       },
       "app_set_456": {
-        "name": "TwinDos 2 base dose"
+        "name": "TwinDos 2 dispensing quantity"
       },
       "app_set_458": {
-        "name": "Cooling temperature"
+        "name": "Cooling down temperature"
       },
       "app_set_461": {
         "name": "Maximum spin speed"
       },
       "app_set_480": {
-        "name": "TwinDos 1 level correction"
+        "name": "TwinDos 1 adjust fill level"
       },
       "app_set_481": {
-        "name": "TwinDos 2 level correction"
+        "name": "TwinDos 2 adjust fill level"
       },
       "app_set_544": {
-        "name": "Dryness adjustment, Automatic"
+        "name": "Dryness: Automatic"
       },
       "app_set_545": {
-        "name": "Dryness adjustment, cotton"
+        "name": "Dryness: Cottons"
       },
       "app_set_546": {
-        "name": "Dryness adjustment, easy care"
+        "name": "Dryness: Minimum iron"
       },
       "app_set_619": {
-        "name": "Program end melody volume"
+        "name": "End of programme tone volume"
       }
     },
     "switch": {
@@ -400,7 +400,7 @@
         "name": "SuperVision in standby"
       },
       "app_set_447": {
-        "name": "Crease guard"
+        "name": "Anti-crease"
       },
       "app_set_520": {
         "name": "Memory"
@@ -409,16 +409,16 @@
         "name": "ComfortOpen"
       },
       "app_set_550": {
-        "name": "Door light"
+        "name": "Door handle"
       },
       "app_set_564": {
-        "name": "Cool down the water"
+        "name": "Suds cooling"
       },
       "app_set_566": {
         "name": "Low water pressure"
       },
       "app_set_618": {
-        "name": "Program end melody"
+        "name": "End of programme tone"
       },
       "app_set_682": {
         "name": "SmartStart"
@@ -430,7 +430,7 @@
         "name": "Temperature reduction"
       },
       "app_set_731": {
-        "name": "Allergy mode"
+        "name": "Allergy"
       },
       "app_set_1050": {
         "name": "Sounds"
@@ -438,22 +438,22 @@
     },
     "select": {
       "app_set_16": {
-        "name": "Proximity sensor"
+        "name": "Movement sensor"
       },
       "app_set_191": {
-        "name": "Display language"
+        "name": "Language"
       },
       "app_set_324": {
-        "name": "Time format"
+        "name": "Clock format"
       },
       "app_set_446": {
-        "name": "Crease guard duration"
+        "name": "Anti-crease duration"
       },
       "app_set_452": {
-        "name": "Airway cleaning indicator"
+        "name": "Airways indicator"
       },
       "app_set_460": {
-        "name": "Heating power"
+        "name": "Heater rating"
       },
       "app_set_466": {
         "name": "Water inlet"
@@ -462,10 +462,10 @@
         "name": "Clean machine duration"
       },
       "app_set_674": {
-        "name": "Extra rinse level"
+        "name": "Rinse plus"
       },
       "app_set_708": {
-        "name": "Soak duration"
+        "name": "Soak"
       }
     }
   },
@@ -482,15 +482,15 @@
       "general": {
         "title": "Language",
         "data": {
-          "language": "Language of program names"
+          "language": "Language of names"
         },
         "data_description": {
-          "language": "Names of programs and phases. The cloud only localises them; statuses stay English."
+          "language": "Names of programmes, phases and values. English and Russian come with the integration; other languages are Miele's own names of programmes and phases."
         }
       },
       "app_login": {
         "title": "Miele app API",
-        "description": "An optional second source with more data than the public API (read-only). It is the undocumented API of the Miele app and may change without notice. Enter the country of your Miele account.",
+        "description": "An optional second source with more data than the public API. It is the undocumented API of the Miele app and may change without notice. Enter the country of your Miele account.",
         "data": {
           "country": "Country code (two letters)"
         }
@@ -526,7 +526,8 @@
         "fr": "French",
         "it": "Italian",
         "nb": "Norwegian",
-        "nl": "Dutch"
+        "nl": "Dutch",
+        "ru": "Russian"
       }
     }
   },

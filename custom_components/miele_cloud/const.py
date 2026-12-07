@@ -29,8 +29,10 @@ CONF_MAPPI = "mappi"
 CONF_COUNTRY = "country"
 CONF_REDIRECT_URL = "redirect_url"
 DEFAULT_LANGUAGE = "en"
+# Languages the integration has its own names for (names/<language>.json).
+CATALOG_LANGUAGES = ("en", "ru")
 # Languages the API localises program names for (pl works although the spec does not list it).
-LANGUAGES = ["en", "pl", "de", "da", "es", "fr", "it", "nb", "nl"]
+LANGUAGES = ["en", "ru", "pl", "de", "da", "es", "fr", "it", "nb", "nl"]
 
 # Fallback poll; the SSE stream is the primary source of updates.
 POLL_INTERVAL_MINUTES = 5

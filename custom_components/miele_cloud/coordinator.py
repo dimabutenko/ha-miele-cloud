@@ -44,7 +44,7 @@ from .model import (
     watch_values,
 )
 from .mappi import MappiSource
-from .mappi_model import ApplianceState, cycle_statistics, running_consumption
+from .mappi_model import ApplianceState, catalog_name, cycle_statistics, running_consumption
 from .statistics_import import async_import_statistics
 
 _LOGGER = logging.getLogger(__name__)
@@ -78,6 +78,7 @@ class MieleDevice:
     last_used_at: datetime | None = None
     # The second source (app API), None while there is nothing recent from it.
     app: ApplianceState | None = None
+    catalog: str | None = None  # language of the integration's own names
     app_consumption: Any = None
     imported_at: datetime | None = None
     saved_running_at: datetime | None = None
@@ -127,6 +128,7 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
         entry: MieleConfigEntry,
         api: MieleApi,
         language: str | None,
+        catalog: str | None = None,
     ) -> None:
         super().__init__(
             hass,
@@ -138,6 +140,7 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
         self.api = api
         self.mappi: MappiSource | None = None  # set up only after a login of the app API
         self.language = language  # None = English (what the stream delivers)
+        self.catalog = catalog  # language of the integration's own names, if it has them
         self.devices: dict[str, MieleDevice] = {}
         self._store: Store[dict[str, Any]] = Store(
             hass, STORE_VERSION, f"{DOMAIN}.{entry.entry_id}"
@@ -354,6 +357,7 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
                     offsets=dict(self._saved_offsets.get(fab) or {}),
                     readings=dict(self._saved_readings.get(fab) or {}),
                     watcher=ApiWatcher((self._saved.get(fab) or {}).get("watch")),
+                    catalog=self.catalog,
                 )
                 self.devices[fab] = dev
             else:
@@ -448,6 +452,13 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
     # ---------------------------------------------------------- localisation
     def _localize(self, fab: str, state: DeviceState) -> DeviceState:
         """Swap the English names of the stream for the configured language."""
+        if self.catalog:
+            # The keys (`program_en`, `phase_en`) stay the cloud's English; a new id keeps its text too.
+            return dataclasses.replace(
+                state,
+                program=catalog_name("program", state.program_id, self.catalog) or state.program,
+                phase=catalog_name("phase", state.phase_raw, self.catalog) or state.phase,
+            )
         if not self.language:
             return state
         prog = self._names["program"].get(state.program_id or -1)
@@ -466,6 +477,8 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
             self._names["phase"][phase[0]] = phase[1]
 
     def program_label(self, program_id: int | None, fallback: str | None) -> str | None:
+        if name := catalog_name("program", program_id, self.catalog):
+            return name
         if self.language and program_id:
             return self._names["program"].get(program_id) or fallback
         return fallback

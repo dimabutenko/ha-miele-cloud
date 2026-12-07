@@ -8,7 +8,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import config_entry_oauth2_flow
 
 from .api import MieleApi
-from .const import CONF_LANGUAGE, CONF_MAPPI, DEFAULT_LANGUAGE, DOMAIN
+from .const import CATALOG_LANGUAGES, CONF_LANGUAGE, CONF_MAPPI, DEFAULT_LANGUAGE, DOMAIN
 from .coordinator import MieleConfigEntry, MieleCoordinator
 from .mappi import MappiSource
 
@@ -27,10 +27,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: MieleConfigEntry) -> boo
         raise ConfigEntryAuthFailed("Application credentials are missing") from err
 
     language = entry.options.get(CONF_LANGUAGE, DEFAULT_LANGUAGE)
-    language = None if language == DEFAULT_LANGUAGE else language  # the stream is English
+    catalog = language if language in CATALOG_LANGUAGES else None
+    language = None if catalog else language  # the cloud is asked for English, the stream is English
 
     session = config_entry_oauth2_flow.OAuth2Session(hass, entry, implementation)
-    coordinator = MieleCoordinator(hass, entry, MieleApi(hass, session, language), language)
+    coordinator = MieleCoordinator(hass, entry, MieleApi(hass, session, language), language, catalog)
     await coordinator.async_load()
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
@@ -39,7 +40,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: MieleConfigEntry) -> boo
     entry.async_create_background_task(hass, coordinator.run_events(), f"{DOMAIN}_events")
     if CONF_MAPPI in entry.data:
         coordinator.mappi = MappiSource(
-            hass, entry, entry.options.get(CONF_LANGUAGE, DEFAULT_LANGUAGE), coordinator.app_changed
+            hass, entry, language or DEFAULT_LANGUAGE, coordinator.app_changed
         )
         entry.async_create_background_task(
             hass, coordinator.mappi.run(set(coordinator.devices)), f"{DOMAIN}_mappi"

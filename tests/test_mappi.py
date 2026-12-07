@@ -227,6 +227,16 @@ def test_writable_settings():
     assert not allowed & {216, 217, 267, 268, 275, 489, 626, 627, 639, 699, 710, 786}
 
 
+def test_catalog():
+    en, ru = m.CATALOG["en"], m.CATALOG["ru"]
+    assert {s: set(v) for s, v in en.items()} == {s: set(v) for s, v in ru.items()}
+    assert all(text.strip() for names in (en, ru) for section in names.values() for text in section.values())
+    assert {str(i) for i in m.NOTIFICATIONS} == set(en["notification"])
+    assert {str(i) for i in m.EXTRAS} == set(en["extra"])
+    assert m.catalog_name("program", 10047, "en") == "Bed linen"
+    assert m.catalog_name("program", 10047, "pl") is None and m.catalog_name("program", None, "ru") is None
+
+
 if __name__ == "__main__":
     tests = [v for k, v in dict(globals()).items() if k.startswith("test_")]
     for test in tests:

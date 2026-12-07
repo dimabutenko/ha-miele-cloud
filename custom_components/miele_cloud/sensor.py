@@ -22,11 +22,12 @@ from homeassistant.const import (
     UnitOfVolume,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from .app_entities import async_add_app_sensors
-from .const import DRYING_TYPES, LAST_USED_TYPES, SPIN_TYPES, WATER_TYPES
+from .const import CONF_MAPPI, DOMAIN, DRYING_TYPES, LAST_USED_TYPES, SPIN_TYPES, WATER_TYPES
 from .coordinator import MieleConfigEntry, MieleCoordinator, MieleDevice
 from .entity import MieleEntity, async_add_for_devices
 from .mappi_model import number
@@ -464,11 +465,22 @@ async def async_setup_entry(
     entry: MieleConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
+    registry = er.async_get(hass)
+
+    def replaced(fab: str, key: str) -> bool:
+        """A TwinDos level that the number of the app API already shows."""
+        setting = {"twindos_1_level": 480, "twindos_2_level": 481}.get(key)
+        return (
+            setting is not None
+            and CONF_MAPPI in entry.data
+            and registry.async_get_entity_id("number", DOMAIN, f"{fab}_app_set_{setting}") is not None
+        )
+
     def factory(coordinator: MieleCoordinator, dev: MieleDevice) -> list[MieleSensor]:
         return [
             MieleSensor(coordinator, dev.fab, desc)
             for desc in SENSORS
-            if desc.types is None or dev.type_raw in desc.types
+            if (desc.types is None or dev.type_raw in desc.types) and not replaced(dev.fab, desc.key)
         ]
 
     async_add_for_devices(hass, entry, async_add_entities, factory)

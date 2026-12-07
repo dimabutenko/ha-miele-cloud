@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -40,6 +41,15 @@ class MieleEntity(CoordinatorEntity[MieleCoordinator]):
     @property
     def available(self) -> bool:
         return super().available and self._fab in self.coordinator.devices
+
+
+def write_error(key: str, error: Exception | None = None) -> HomeAssistantError:
+    """An error of a command, in the language of the user (`exceptions` of the translations)."""
+    return HomeAssistantError(
+        translation_domain=DOMAIN,
+        translation_key=key,
+        translation_placeholders={"error": str(error)} if error else None,
+    )
 
 
 @callback

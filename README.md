@@ -19,7 +19,7 @@ Own OAuth application, no Nabu Casa account linking needed.
 | Totals: running time, energy, water (+ initial values) | lifetime counters for statistics graphs and the Energy dashboard, see below |
 | Cycle (event entity) | one event per finished cycle with all its details, see below |
 | Door, Failure, Notification, Remote control, Mobile start, Crease guard | binary sensors (*Crease guard*: the drum still turns now and then until you confirm on the appliance; the cycle is already finished) |
-| Start, Stop, Pause, Power on, Power off | buttons, available only when the API offers the action |
+| Start, Stop, Pause, Power on, Power off | buttons, available only when the action is offered (with the app login: start, stop and pause go through the app API when it offers them) |
 
 Updates arrive over the SSE stream (`/devices/all/events`, about once a minute while a program runs);
 a poll every 5 minutes is only a fallback.
@@ -189,8 +189,8 @@ appliance is in a cycle (status in use, pause or end of program); waiting states
 
 The options of the integration offer a second login: to the API the Miele app itself uses, which knows more than the
 public one (TwinDos, program options, settings, counters). It is **undocumented** and may change without notice. The
-only thing written through it is an appliance setting that you change yourself, and a failure there does not touch
-anything from the public API. The login was tried only with a Polish account.
+only things written through it are what you change or press yourself (settings, program control), and a failure there
+does not touch anything from the public API. The login was tried only with a Polish account.
 
 What it adds, per appliance, as far as the appliance reports it:
 
@@ -207,8 +207,14 @@ What it adds, per appliance, as far as the appliance reports it:
   fixed list that the appliance marks as visible and adjustable; service and factory values are never written. One
   that cannot be changed at the moment is unavailable. Writing was verified on a real appliance with the display
   brightness only.
+- **program control**: *Programme*, its options (temperature, spin speed, drying level, soiling, TwinDos, cap, extras)
+  and a delayed start (*Delayed start*, *Start at*, *Finish at*: a time within the next 24 hours), then the *Start*
+  button. These work only while **remote control is armed on the appliance** (on the washer: select *Remote control*,
+  press *Start*); otherwise, and while a program runs, they are unavailable. An option the selected program does not
+  have is unavailable too. Verified on a real dryer: program, drying level, start, stop. **Not yet verified:** any
+  write to a washer, pause, delayed start. SmartStart is left to the app.
 
-*Appliance messages* has the texts in its attribute `messages` (Russian or English after the language of Home Assistant). To be
+*Appliance messages* has the texts in its attribute `messages` (in the language of the integration's names, else after the language of Home Assistant). To be
 told about each new one (replace the entity and the notify action with yours):
 
 ```yaml

@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
+from datetime import datetime, time, timedelta, tzinfo
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlparse
@@ -308,10 +309,22 @@ class Program:
     progress: float | None = None
     parameters: dict[int, Value] = field(default_factory=dict)
     details: dict[int, Value] = field(default_factory=dict)
+    control_id: int | None = None  # None while the appliance offers no program control (switched off)
+    requests: tuple[int, ...] = ()  # the user requests the appliance takes right now
+
+
+@dataclass
+class Operation:
+    """A program that can be selected."""
+
+    id: int
+    name: str | None
+    parameters: dict[int, Value] = field(default_factory=dict)
 
 
 @dataclass
 class ApplianceState:
+    operations: dict[int, Operation] = field(default_factory=dict)
     settings: dict[int, Value] = field(default_factory=dict)
     statistics: dict[int, Value] = field(default_factory=dict)
     program: Program = field(default_factory=Program)
@@ -366,6 +379,7 @@ def parse_appliance(tree: dict[str, Any]) -> ApplianceState:
         },
         faults=_faults(_section(tree, "service")),
         notifications=_notifications(_section(tree, "controls")),
+        operations=_operations(_section(tree, "operations")),
     )
     for control in _section(tree, "controls") or []:
         # The control that runs the programs has this type on the dryer too.
@@ -380,9 +394,100 @@ def parse_appliance(tree: dict[str, Any]) -> ApplianceState:
             progress=status.get("overallProgressPercent"),
             parameters=_values(operation.get("parameters")),
             details={**_values(status.get("details")), **_values(operation.get("details"))},
+            control_id=control.get("id"),
+            requests=tuple(
+                r["id"]
+                for r in control.get("supportedUserRequests") or []
+                if isinstance(r, dict) and isinstance(r.get("id"), int)
+            ),
         )
         break
     return state
+
+
+def _operations(items: Any) -> dict[int, Operation]:
+    """The programs the app would offer: no hidden settings programs."""
+    result: dict[int, Operation] = {}
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict) or not isinstance(item.get("id"), int):
+            continue
+        if not item.get("isVisible") or not item.get("isSelectable"):
+            continue
+        if not {"STANDARD", "MAINTENANCE"} & set(item.get("groups") or ()):
+            continue
+        if (item.get("permissions") or {}).get("remote") is False:
+            continue
+        result[item["id"]] = Operation(item["id"], item.get("name"), _values(item.get("parameters")))
+    return result
+
+
+# ------------------------------------------------------------- program control
+REQUEST_START, REQUEST_STOP, REQUEST_PAUSE, REQUEST_ABORT = 20, 21, 22, 23
+START_MODE, START_AT, FINISH_AT = 395, 307, 136
+# The values of parameter 395 offered here (the SmartStart ones are left to the app).
+START_MODES = {
+    "off": "NONE",
+    "start_at": "STARTCONFIG_ABSOLUTE_START",
+    "finish_at": "STARTCONFIG_ABSOLUTE_END",
+}
+PROGRAM_PATH = "/operation/id"
+
+
+def parameter_path(ident: int) -> str:
+    return f"$.operation.parameters[?(@.id=={ident})].value.value"
+
+
+def request_path(ident: int) -> str:
+    return f"$.supportedUserRequests[?(@.id=={ident})].execute"
+
+
+def armed(program: Program) -> bool:
+    """Remote start is armed on the appliance: without it program and option writes are refused."""
+    return program.control_id is not None and REQUEST_START in program.requests
+
+
+def program_options(operations: dict[int, Operation], language: str | None = None) -> dict[str, int]:
+    """{text shown in the select: program id}."""
+    options: dict[str, int] = {}
+    for ident, operation in operations.items():
+        name = (catalog_name("program", ident, language) or operation.name or str(ident)).strip()
+        options[name if name not in options else f"{name} ({ident})"] = ident
+    return options
+
+
+def _unix(item: Value) -> bool:
+    # As in the app: some appliances count Unix seconds, others seconds from local midnight.
+    return (item.maximum or 0) > 1_000_000
+
+
+def start_time(item: Value, zone: tzinfo) -> time | None:
+    if not isinstance(item.value, int):
+        return None
+    if _unix(item):
+        return datetime.fromtimestamp(item.value, zone).time().replace(second=0)
+    return time(item.value // 3600 % 24, item.value % 3600 // 60)
+
+
+def start_seconds(item: Value, chosen: time, zone: tzinfo) -> int | None:
+    """What to write for the next `chosen` o'clock; None if the appliance does not allow it.
+
+    `minimum` is the appliance's "now", `maximum` about a day later.
+    """
+    if item.minimum is None or item.maximum is None:
+        return None
+    step = int(item.step or 60)
+    if _unix(item):
+        now = datetime.fromtimestamp(item.minimum, zone)
+        wanted = now.replace(hour=chosen.hour, minute=chosen.minute, second=0, microsecond=0)
+        if wanted < now:
+            wanted += timedelta(days=1)
+        seconds = int(wanted.timestamp())
+    else:
+        seconds = chosen.hour * 3600 + chosen.minute * 60
+        while seconds < item.minimum:
+            seconds += 86400
+    seconds = -(-seconds // step) * step
+    return seconds if item.minimum <= seconds <= item.maximum else None
 
 
 # The laundry blocks (115xx and 199xx) of the app's notification ids: id -> (name, English text, Russian text). Ids
@@ -555,6 +660,11 @@ def setting_options(item: Value, language: str | None = None) -> dict[str, Any]:
                 name = f"{value} {catalog_name('unit', 'min', language) or 'min'}"
             elif item.data_format == "MILLIWATT_AS_WATT":
                 name = f"{value // 1000} {catalog_name('unit', 'W', language) or 'W'}"
+            elif item.data_format == "RPM":
+                unit = catalog_name("unit", "rpm", language) or "rpm"
+                name = f"{value} {unit}" if value else catalog_name("unit", "no_spin", language) or "0"
+            elif item.data_format == "CELSIUS_AS_CELSIUS":
+                name = f"{value} \u00b0C" if value else catalog_name("unit", "cold", language) or "0"
             else:
                 name = str(value)
         name = name.strip()

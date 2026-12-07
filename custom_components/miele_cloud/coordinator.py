@@ -44,7 +44,7 @@ from .model import (
     watch_values,
 )
 from .mappi import MappiSource
-from .mappi_model import ApplianceState, catalog_name, cycle_statistics, running_consumption
+from .mappi_model import CATALOG, ApplianceState, catalog_name, cycle_statistics, running_consumption
 from .statistics_import import async_import_statistics
 
 _LOGGER = logging.getLogger(__name__)
@@ -102,7 +102,11 @@ class MieleDevice:
 
     @property
     def name(self) -> str:
-        return self.ident.get("deviceName") or self.type_name
+        return (
+            self.ident.get("deviceName")
+            or catalog_name("appliance", self.type_raw, self.catalog)
+            or self.type_name
+        )
 
     def public_running(self, key: str) -> float | None:
         part = (self.state.eco or {}).get(key)
@@ -207,7 +211,10 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
         if dev.tracker.ledger_dirty and due:
             dev.imported_at = now
             dev.tracker.ledger_dirty = False
-            async_import_statistics(self.hass, dev.fab, dev.name, dev.tracker.ledger, dev.offsets)
+            async_import_statistics(
+                self.hass, dev.fab, dev.name, dev.tracker.ledger, dev.offsets,
+                CATALOG.get(self.catalog or "", {}).get("statistic"),
+            )
             self._save_soon()
 
     def set_offset(self, fab: str, key: str, value: float) -> None:
@@ -458,6 +465,10 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
                 state,
                 program=catalog_name("program", state.program_id, self.catalog) or state.program,
                 phase=catalog_name("phase", state.phase_raw, self.catalog) or state.phase,
+                drying_step=state.drying_step
+                and (catalog_name("drying_step", state.drying_step_raw, self.catalog) or state.drying_step),
+                program_type=state.program_type
+                and (catalog_name("program_type", state.program_type_raw, self.catalog) or state.program_type),
             )
         if not self.language:
             return state

@@ -4,6 +4,7 @@ import copy
 import importlib.util
 import json
 import sys
+from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 
 path = Path(__file__).resolve().parents[1] / "custom_components" / "miele_cloud" / "mappi_model.py"
@@ -235,6 +236,69 @@ def test_catalog():
     assert {str(i) for i in m.EXTRAS} == set(en["extra"])
     assert m.catalog_name("program", 10047, "en") == "Bed linen"
     assert m.catalog_name("program", 10047, "pl") is None and m.catalog_name("program", None, "ru") is None
+
+
+def test_program_control():
+    tree = copy.deepcopy(TREE)
+    drum = tree["controls"]["data"][1]
+    drum["supportedUserRequests"] = [{"id": 220}, {"id": 20}]
+
+    def program(ident, groups, visible=True):
+        return {"id": ident, "name": f"P{ident}", "groups": groups, "isVisible": visible, "isSelectable": True,
+                "parameters": [item(323, "CELSIUS_AS_CELSIUS", {"value": 40})]}
+
+    tree["operations"] = {"data": [
+        program(10047, ["STANDARD"]), program(10061, ["MAINTENANCE"]),
+        program(203, ["SETTINGS"], False), program(1000, ["SETTINGS"]),
+    ]}
+    state = m.parse_appliance(tree)
+    assert state.program.control_id == 98 and state.program.requests == (220, 20) and m.armed(state.program)
+    assert list(state.operations) == [10047, 10061] and 323 in state.operations[10047].parameters
+    assert m.program_options(state.operations, "en")["Bed linen"] == 10047
+    drum["supportedUserRequests"] = [{"id": 220}]
+    assert not m.armed(m.parse_appliance(tree).program)
+    assert m.parameter_path(118) == "$.operation.parameters[?(@.id==118)].value.value"
+    assert m.request_path(20) == "$.supportedUserRequests[?(@.id==20)].execute"
+
+    spin = m.Value(294, "RPM", None, 0, choices=[(0, None), (1600, None)])
+    assert m.setting_options(spin, "en") == {"No spin": 0, "1600 rpm": 1600}
+    heat = m.Value(323, "CELSIUS_AS_CELSIUS", None, 40, choices=[(0, None), (40, None)])
+    assert list(m.setting_options(heat, "ru")) == ["Холодная", "40 °C"]
+
+
+def test_delayed_start():
+    zone = timezone(timedelta(hours=1))
+    now = int(datetime(2030, 1, 1, 13, 0, tzinfo=zone).timestamp())
+
+    def unix(ident=307, value=now):
+        return m.Value(ident, None, None, value, minimum=value, maximum=now + 86400, step=60)
+
+    assert m.start_seconds(unix(), time(18, 30), zone) == now + 19800
+    assert m.start_seconds(unix(), time(13, 0), zone) == now
+    assert m.start_seconds(unix(), time(12, 59), zone) == now + 86340  # tomorrow
+    assert m.start_time(unix(value=now + 19800), zone) == time(18, 30)
+    assert m.start_seconds(unix(136, now + 7200), time(14, 0), zone) is None  # finishes too early, so tomorrow: too late
+
+    # seconds from local midnight, five minute steps
+    day = m.Value(307, None, None, 44400, minimum=44400, maximum=130500, step=300)
+    assert m.start_seconds(day, time(18, 30), zone) == 66600
+    assert m.start_seconds(day, time(18, 32), zone) == 66900
+    assert m.start_seconds(day, time(8, 0), zone) == 115200  # tomorrow
+    assert m.start_time(m.Value(307, None, None, 115200), zone) == time(8, 0)
+
+
+def test_option_names():
+    root = path.parent
+    for language in ("en", "ru"):
+        entity = json.loads((root / "translations" / f"{language}.json").read_text(encoding="utf-8"))["entity"]
+        for ident, name in m.CATALOG[language]["extra"].items():
+            assert entity["switch"][f"app_option_{ident}"]["name"] == name
+        for ident, name in m.CATALOG[language]["extra_washer"].items():
+            assert entity["switch"][f"app_option_{ident}_washer"]["name"] == name
+        source = (root / "app_entities.py").read_text(encoding="utf-8")
+        listed = source.split("SETTING_NAMES = frozenset({")[1].split("})")[0]
+        named = {int(i) for i in listed.replace("\n", " ").split(",") if i.strip()}
+        assert named == {int(k[12:]) for k in entity["sensor"] if k.startswith("app_setting_")}
 
 
 if __name__ == "__main__":

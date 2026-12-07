@@ -51,6 +51,7 @@ def async_import_statistics(
     device_name: str,
     ledger: dict[str, dict[str, float]],
     offsets: dict[str, float] | None = None,
+    labels: dict[str, str] | None = None,
 ) -> None:
     """`sum` is what was consumed since the integration was set up; `state` is the meter
     reading, i.e. the same plus the initial value entered for the appliance."""
@@ -77,7 +78,7 @@ def async_import_statistics(
         meta: Any = StatisticMetaData(
             has_mean=False,
             has_sum=True,
-            name=f"Miele {device_name} {serial[-4:]} {label}",
+            name=f"Miele {device_name} {serial[-4:]} {(labels or {}).get(metric, label)}",
             source=DOMAIN,
             statistic_id=statistic_id(serial, metric),
             unit_of_measurement=unit,

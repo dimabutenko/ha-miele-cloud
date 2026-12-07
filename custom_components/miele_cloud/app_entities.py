@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import time
 from typing import Any
 
 from homeassistant.components.binary_sensor import BinarySensorEntity
@@ -14,6 +15,7 @@ from homeassistant.components.number import NumberEntity
 from homeassistant.components.select import SelectEntity
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.components.switch import SwitchEntity
+from homeassistant.components.time import TimeEntity
 from homeassistant.const import (
     PERCENTAGE,
     EntityCategory,
@@ -25,25 +27,35 @@ from homeassistant.const import (
     UnitOfVolume,
 )
 from homeassistant.core import callback
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, DRYING_TYPES, SPIN_TYPES
 from .coordinator import MieleConfigEntry, MieleCoordinator, MieleDevice
-from .entity import MieleEntity
+from .entity import MieleEntity, write_error
 from .mappi_api import MappiError
 from .mappi_model import (
     EXTRAS,
+    FINISH_AT,
     NUMBER_SETTINGS,
+    PROGRAM_PATH,
+    START_AT,
+    START_MODE,
+    START_MODES,
     SELECT_SETTINGS,
     SWITCH_SETTINGS,
     Value,
+    armed,
     catalog_name,
     consumption_total,
     message_text,
     number,
+    parameter_path,
+    program_options,
     setting_options,
+    start_seconds,
+    start_time,
     writable,
 )
 
@@ -284,6 +296,14 @@ def _sensor_key(ident: int) -> str:
     return _SETTING_SENSORS.get(ident, f"app_setting_{ident}")
 
 
+# Settings whose read-only sensor has its own name in the translations (`app_setting_<id>`).
+SETTING_NAMES = frozenset({
+    16, 99, 187, 188, 191, 216, 217, 237, 267, 268, 275, 288, 289, 292, 315, 316, 324, 326,
+    341, 350, 406, 415, 444, 445, 446, 447, 452, 454, 456, 458, 459, 460, 461, 466, 480, 481,
+    489, 520, 540, 544, 545, 546, 548, 550, 564, 566, 618, 619, 622, 626, 627, 639, 674, 682,
+    698, 699, 708, 710, 730, 731, 760, 786, 891, 1050,
+})
+
 # The kinds of control: their settings and what the value has to look like.
 _SWITCHES = (SWITCH_SETTINGS, lambda i: isinstance(i.value, bool))
 _NUMBERS = (NUMBER_SETTINGS, lambda i: i.minimum is not None and i.maximum is not None)
@@ -309,8 +329,10 @@ def _sensor_descriptions(d: MieleDevice) -> list[AppDescription]:
         result.append(
             AppDescription(
                 key=_sensor_key(ident),
-                translation_key="app_setting",
-                placeholders={"name": f"{item.name.strip()} ({ident})" if item.name else str(ident)},
+                # A setting without a name of ours keeps Miele's.
+                translation_key=f"app_setting_{ident}" if ident in SETTING_NAMES else "app_setting",
+                placeholders=None if ident in SETTING_NAMES
+                else {"name": f"{item.name.strip()} ({ident})" if item.name else str(ident)},
                 value=_setting(ident),
                 exists=lambda d: True,
                 unit=None if item.label else _SETTING_UNITS.get(item.data_format),
@@ -403,7 +425,7 @@ class AppMessages(AppSensor):
     """Everything the appliance asks for or tells right now, as a list of texts."""
 
     def _messages(self) -> list[str]:
-        language = self.coordinator.hass.config.language
+        language = self.device.catalog or self.coordinator.hass.config.language
         return [message_text(n, language) for n in self.device.app.notifications]
 
     @property
@@ -483,7 +505,7 @@ class _AppSetting(_AppEntity):
                 raise MappiError("not logged in")
             await mappi.write_setting(self._fab, self._description.setting, value)
         except MappiError as err:
-            raise HomeAssistantError(f"The setting was not changed: {err}") from err
+            raise write_error("setting_not_changed", err) from err
 
 
 class AppSwitch(_AppSetting, SwitchEntity):
@@ -535,8 +557,207 @@ class AppSelect(_AppSetting, SelectEntity):
         await self._write(self._choices[option])
 
 
+# ------------------------------------------------------------- program control
+# Program parameters with a control of their own. The read-only sensors stay: they show what runs.
+_PROGRAM_SWITCHES = (46, 341, 669, 670, *EXTRAS)
+_PROGRAM_SELECTS = (47, 118, 292, 294, 323, 668)
+
+
+def _program_parameters(d: MieleDevice) -> set[int]:
+    """Every parameter any program of the appliance has."""
+    found = set(d.app.program.parameters)
+    for operation in d.app.operations.values():
+        found.update(operation.parameters)
+    return found
+
+
+def _program_descriptions(prefix: str, ids: tuple[int, ...]):
+    def _descriptions(d: MieleDevice) -> list[AppDescription]:
+        found = _program_parameters(d)
+        return [
+            AppDescription(key=f"{prefix}_{ident}", value=_parameter, exists=lambda d: True, setting=ident)
+            for ident in ids
+            if ident in found
+        ]
+
+    return _descriptions
+
+
+class _AppControl(_AppEntity):
+    """Part of the program selection: usable only while remote start is armed on the appliance."""
+
+    @property
+    def available(self) -> bool:
+        return super().available and armed(self.device.app.program)
+
+    async def _write(self, *writes: tuple[str, Any]) -> None:
+        mappi = self.coordinator.mappi
+        try:
+            if mappi is None:
+                raise MappiError("not logged in")
+            for path, value in writes:
+                await mappi.write_control(self._fab, path, value)
+        except MappiError as err:
+            raise write_error("program_not_changed", err) from err
+
+
+class AppProgramSelect(_AppControl, SelectEntity):
+    @property
+    def _choices(self) -> dict[str, int]:
+        return program_options(self.device.app.operations, self.device.catalog)
+
+    @property
+    def available(self) -> bool:
+        return super().available and bool(self.device.app.operations)
+
+    @property
+    def options(self) -> list[str]:
+        return list(self._choices) if self.available else []
+
+    @property
+    def current_option(self) -> str | None:
+        if not self.available:
+            return None
+        current = self.device.app.program.id
+        return next((text for text, ident in self._choices.items() if ident == current), None)
+
+    async def async_select_option(self, option: str) -> None:
+        await self._write((PROGRAM_PATH, self._choices[option]))
+
+
+class _AppParameter(_AppControl):
+    """One option of the selected program; unavailable when the program does not let it be changed."""
+
+    @property
+    def available(self) -> bool:
+        return super().available and writable(self.item)
+
+    @property
+    def item(self) -> Value | None:
+        return self.device.app.program.parameters.get(self._description.setting)
+
+    async def _set(self, value: Any) -> None:
+        await self._write((parameter_path(self._description.setting), value))
+
+
+class AppParameterSwitch(_AppParameter, SwitchEntity):
+    def __init__(self, coordinator: MieleCoordinator, fab: str, description: AppDescription) -> None:
+        super().__init__(coordinator, fab, description)
+        # The washer calls some extras differently: the same wording as in the "extras" sensor.
+        ident = description.setting
+        if self.device.type_raw in SPIN_TYPES and catalog_name("extra_washer", ident, "en"):
+            self._attr_translation_key = f"{description.key}_washer"
+
+    @property
+    def is_on(self) -> bool | None:
+        return self.item.value is True if self.available else None
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self._set(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._set(False)
+
+
+class AppParameterSelect(_AppParameter, SelectEntity):
+    @property
+    def _choices(self) -> dict[str, Any]:
+        return setting_options(self.item, self.device.catalog)
+
+    @property
+    def options(self) -> list[str]:
+        return list(self._choices) if self.available else []
+
+    @property
+    def current_option(self) -> str | None:
+        if not self.available:
+            return None
+        current = self.item.value
+        return next((text for text, value in self._choices.items() if value == current), None)
+
+    async def async_select_option(self, option: str) -> None:
+        await self._set(self._choices[option])
+
+
+def _start_modes(item: Value | None) -> dict[str, str]:
+    """{option: value of parameter 395} the program offers."""
+    offered = {value for value, _ in item.choices} if item else set()
+    return {key: value for key, value in START_MODES.items() if value in offered}
+
+
+class AppStartMode(_AppParameter, SelectEntity):
+    """Delayed start: off, by start time or by finish time."""
+
+    @property
+    def available(self) -> bool:
+        return super().available and bool(_start_modes(self.item))
+
+    @property
+    def options(self) -> list[str]:
+        return list(_start_modes(self.item)) if self.available else []
+
+    @property
+    def current_option(self) -> str | None:
+        if not self.available:
+            return None
+        return next((k for k, v in _start_modes(self.item).items() if v == self.item.value), None)
+
+    async def async_select_option(self, option: str) -> None:
+        await self._set(_start_modes(self.item)[option])
+
+
+class AppStartTime(_AppParameter, TimeEntity):
+    """When to start, or to be finished, as a time of day within the next 24 hours."""
+
+    @property
+    def _mode(self) -> tuple[str | None, Value | None]:
+        wanted = START_MODES["start_at" if self._description.setting == START_AT else "finish_at"]
+        item = self.device.app.program.parameters.get(START_MODE)
+        return (wanted, item) if wanted in _start_modes(item).values() else (None, None)
+
+    @property
+    def native_value(self) -> time | None:
+        if not self.available:
+            return None
+        wanted, mode = self._mode
+        # Without a delay the appliance reports the earliest possible time: that is not a choice.
+        chosen = mode.value == wanted if mode else self.item.value != self.item.minimum
+        return start_time(self.item, dt_util.get_default_time_zone()) if chosen else None
+
+    async def async_set_value(self, value: time) -> None:
+        seconds = start_seconds(self.item, value, dt_util.get_default_time_zone())
+        if seconds is None:
+            raise write_error("start_time_out_of_range")
+        writes = [(parameter_path(self._description.setting), seconds)]
+        wanted, mode = self._mode
+        if mode and mode.value != wanted:
+            writes.insert(0, (parameter_path(START_MODE), wanted))
+        await self._write(*writes)
+
+
+def _program_select(d: MieleDevice) -> list[AppDescription]:
+    if not d.app.operations:
+        return []
+    return [AppDescription(key="app_program_select", value=_parameter, exists=lambda d: True)]
+
+
+def _single(key: str, ident: int):
+    def _descriptions(d: MieleDevice) -> list[AppDescription]:
+        if ident not in _program_parameters(d):
+            return []
+        return [AppDescription(key=key, value=_parameter, exists=lambda d: True, setting=ident)]
+
+    return _descriptions
+
+
+def async_add_app_times(entry: MieleConfigEntry, add: AddConfigEntryEntitiesCallback) -> None:
+    _async_add(entry, add, _single("app_start_at", START_AT), AppStartTime)
+    _async_add(entry, add, _single("app_finish_at", FINISH_AT), AppStartTime)
+
+
 def async_add_app_switches(entry: MieleConfigEntry, add: AddConfigEntryEntitiesCallback) -> None:
     _async_add(entry, add, _writable_descriptions(*_SWITCHES), AppSwitch)
+    _async_add(entry, add, _program_descriptions("app_option", _PROGRAM_SWITCHES), AppParameterSwitch)
 
 
 def async_add_app_numbers(entry: MieleConfigEntry, add: AddConfigEntryEntitiesCallback) -> None:
@@ -545,6 +766,9 @@ def async_add_app_numbers(entry: MieleConfigEntry, add: AddConfigEntryEntitiesCa
 
 def async_add_app_selects(entry: MieleConfigEntry, add: AddConfigEntryEntitiesCallback) -> None:
     _async_add(entry, add, _writable_descriptions(*_SELECTS), AppSelect)
+    _async_add(entry, add, _program_select, AppProgramSelect)
+    _async_add(entry, add, _program_descriptions("app_option", _PROGRAM_SELECTS), AppParameterSelect)
+    _async_add(entry, add, _single("app_start_mode", START_MODE), AppStartMode)
 
 
 def async_add_app_sensors(entry: MieleConfigEntry, add: AddConfigEntryEntitiesCallback) -> None:

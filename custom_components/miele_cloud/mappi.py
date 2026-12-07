@@ -83,6 +83,13 @@ class MappiSource:
             raise MappiError("the appliance is not known to the app API")
         await self.api.write_setting(appliance.appliance_id, setting_id, value)
 
+    async def write_control(self, serial: str, path: str, value: Any) -> None:
+        appliance = self.appliances.get(serial)
+        control = appliance.state.program.control_id if appliance and appliance.state else None
+        if control is None:
+            raise MappiError("the appliance offers no program control right now")
+        await self.api.write_control(appliance.appliance_id, control, path, value)
+
     def cycle_ended(self, serial: str) -> None:
         if appliance := self.appliances.get(serial):
             appliance.cycle_ended.set()

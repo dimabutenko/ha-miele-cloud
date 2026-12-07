@@ -178,6 +178,17 @@ closed):
 - Request 20 is listed only while armed; arming is needed again after an abort.
 - The washer showed no `WASHING_DRUM` control while idle; its program writes are not tried.
 
+### In the integration (agreed 2026-12-07)
+
+- Programs come from the `operations` section of the stream: visible, selectable, group `STANDARD` or `MAINTENANCE`.
+- Program, option and delayed start entities are available only while request 20 is listed (remote start armed).
+- The *Start*, *Stop* and *Pause* buttons use requests 20, 23 (else 21) and 22 when listed, else the public API.
+- Delayed start, read from the app 4.20.0, **not tried on an appliance**: parameter 395 holds the mode (`NONE`,
+  `STARTCONFIG_ABSOLUTE_START`, `STARTCONFIG_ABSOLUTE_END`), 307 the start time, 136 the finish time. The app writes
+  the mode first, then the time. A time is Unix seconds when the parameter's `maxValue` is above 1 000 000 (washer),
+  else seconds from local midnight, beyond 86400 for tomorrow (dryer); `minValue` is the appliance's "now". The
+  SmartStart modes (parameters 391, 392) are not offered.
+
 ## Dryer
 
 - Same sources and the same treatment as the washer.

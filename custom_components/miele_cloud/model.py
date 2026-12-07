@@ -101,6 +101,8 @@ class DeviceState:
     # The measured temperature (washers and dryers report none), and a few more fields the API has.
     temperature_c: float | None = None
     program_type: str | None = None
+    drying_step_raw: int | None = None
+    program_type_raw: int | None = None
     smart_grid: bool | None = None
 
     @property
@@ -160,6 +162,8 @@ def parse_state(raw: dict[str, Any] | None) -> DeviceState:
         target_temp=_target_temperature(raw),
         temperature_c=_temperature(raw, "temperature"),
         program_type=_localized(raw.get("programType")),
+        drying_step_raw=_raw(raw.get("dryingStep")),
+        program_type_raw=_raw(raw.get("programType")),
         smart_grid=remote.get("smartGrid") if isinstance(remote.get("smartGrid"), bool) else None,
     )
 

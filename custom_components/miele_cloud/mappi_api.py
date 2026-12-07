@@ -155,12 +155,21 @@ class MappiApi:
 
     async def write_setting(self, appliance_id: str, setting_id: int, value: Any) -> None:
         """Change one setting of the appliance (the same request the app sends)."""
+        path = f"$[?(@.id=='{setting_id}')].value.value"
+        await self._patch(f"/Appliances/{appliance_id}/Settings", "replace", path, value)
+
+    async def write_control(
+        self, appliance_id: str, control_id: int, path: str, value: Any
+    ) -> None:
+        """Select a program or one of its options, or run a user request."""
+        await self._patch(f"/Appliances/{appliance_id}/Controls/{control_id}", "add", path, value)
+
+    async def _patch(self, route: str, op: str, path: str, value: Any) -> None:
         headers = await self._headers("application/json")
-        body = [{"op": "replace", "path": f"$[?(@.id=='{setting_id}')].value.value", "value": value}]
         try:
             async with self._web.patch(
-                f"https://{self._login['rest_host']}/Appliances/{appliance_id}/Settings",
-                json=body,
+                f"https://{self._login['rest_host']}{route}",
+                json=[{"op": op, "path": path, "value": value}],
                 headers=headers,
                 timeout=aiohttp.ClientTimeout(total=30),
                 allow_redirects=False,

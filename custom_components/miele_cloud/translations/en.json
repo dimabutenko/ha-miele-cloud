@@ -230,6 +230,454 @@
       },
       "app_cooling_temperature": {
         "name": "Cooling down temperature"
+      },
+      "app_setting_16": {
+        "name": "Setting Movement sensor",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_99": {
+        "name": "Setting Brightness",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_187": {
+        "name": "Setting Key tone",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_188": {
+        "name": "Setting Key tone volume",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_191": {
+        "name": "Setting Language",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_216": {
+        "name": "Setting Mains frequency",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_217": {
+        "name": "Setting Mains voltage",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_237": {
+        "name": "Setting Demo mode",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_267": {
+        "name": "Setting Remote control",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_268": {
+        "name": "Setting Remote update",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_275": {
+        "name": "Setting Switch-on lock",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_288": {
+        "name": "Setting Signal tone",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_289": {
+        "name": "Setting Signal tones",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_292": {
+        "name": "Setting Soiling level",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_315": {
+        "name": "Setting SuperVision",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_316": {
+        "name": "Setting SuperVision in standby",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_324": {
+        "name": "Setting Clock format",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_326": {
+        "name": "Setting Time zone offset",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_341": {
+        "name": "Setting Automatic dosing",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_350": {
+        "name": "Setting Water hardness",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_406": {
+        "name": "Setting Automatic IP address",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_415": {
+        "name": "Setting Rinse hold autostart",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_444": {
+        "name": "Setting Date",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_445": {
+        "name": "Setting Time of day",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_446": {
+        "name": "Setting Anti-crease duration",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_447": {
+        "name": "Setting Anti-crease",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_452": {
+        "name": "Setting Airways indicator",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_454": {
+        "name": "Setting TwinDos 1 dispensing quantity",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_456": {
+        "name": "Setting TwinDos 2 dispensing quantity",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_458": {
+        "name": "Setting Cooling down temperature",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_459": {
+        "name": "Setting FlexLoad",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_460": {
+        "name": "Setting Heater rating",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_461": {
+        "name": "Setting Maximum spin speed",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_466": {
+        "name": "Setting Water inlet",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_480": {
+        "name": "Setting TwinDos 1 adjust fill level",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_481": {
+        "name": "Setting TwinDos 2 adjust fill level",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_489": {
+        "name": "Setting PIN code",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_520": {
+        "name": "Setting Memory",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_540": {
+        "name": "Setting Standby time",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_544": {
+        "name": "Setting Dryness: Automatic",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_545": {
+        "name": "Setting Dryness: Cottons",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_546": {
+        "name": "Setting Dryness: Minimum iron",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_548": {
+        "name": "Setting ComfortOpen",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_550": {
+        "name": "Setting Door handle",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_564": {
+        "name": "Setting Suds cooling",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_566": {
+        "name": "Setting Low water pressure",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_618": {
+        "name": "Setting End of programme tone",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_619": {
+        "name": "Setting End of programme tone volume",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_622": {
+        "name": "Setting Clean machine duration",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_626": {
+        "name": "Setting Cloud stage",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_627": {
+        "name": "Setting Cloud country domain",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_639": {
+        "name": "Setting Buzzer test",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_674": {
+        "name": "Setting Rinse plus",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_682": {
+        "name": "Setting SmartStart",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_698": {
+        "name": "Setting Switch-on safety lock",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_699": {
+        "name": "Setting Switch-on lock configured",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_708": {
+        "name": "Setting Soak",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_710": {
+        "name": "Setting Commissioning pending",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_730": {
+        "name": "Setting Temperature reduction",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_731": {
+        "name": "Setting Allergy",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_760": {
+        "name": "Setting Rinse door seal",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_786": {
+        "name": "Setting Free-run damper type",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_891": {
+        "name": "Setting Foam reduction",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "app_setting_1050": {
+        "name": "Setting Sounds",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
       }
     },
     "binary_sensor": {
@@ -434,6 +882,63 @@
       },
       "app_set_1050": {
         "name": "Sounds"
+      },
+      "app_option_46": {
+        "name": "Use cap"
+      },
+      "app_option_341": {
+        "name": "Automatic dosing"
+      },
+      "app_option_669": {
+        "name": "TwinDos compartment 1"
+      },
+      "app_option_670": {
+        "name": "TwinDos compartment 2"
+      },
+      "app_option_143": {
+        "name": "Quick"
+      },
+      "app_option_146": {
+        "name": "Save energy"
+      },
+      "app_option_147": {
+        "name": "Extra quiet"
+      },
+      "app_option_152": {
+        "name": "Pre-wash"
+      },
+      "app_option_153": {
+        "name": "Rinse hold"
+      },
+      "app_option_154": {
+        "name": "Rinse plus"
+      },
+      "app_option_155": {
+        "name": "SingleWash"
+      },
+      "app_option_156": {
+        "name": "Soak"
+      },
+      "app_option_362": {
+        "name": "DryCare 40"
+      },
+      "app_option_364": {
+        "name": "Gentle tumble"
+      },
+      "app_option_365": {
+        "name": "Hygiene plus"
+      },
+      "app_option_496": {
+        "name": "Pre-ironing"
+      },
+      "app_option_497": {
+        "name": "SingleDry"
+      },
+      "app_option_499": {
+        "name": "Stains"
+      },
+      "app_option_143_washer": {
+        "name": "Short"
       }
     },
     "select": {
@@ -466,6 +971,43 @@
       },
       "app_set_708": {
         "name": "Soak"
+      },
+      "app_program_select": {
+        "name": "Programme"
+      },
+      "app_option_47": {
+        "name": "Cap contents"
+      },
+      "app_option_118": {
+        "name": "Drying level"
+      },
+      "app_option_292": {
+        "name": "Soiling level"
+      },
+      "app_option_294": {
+        "name": "Spin speed"
+      },
+      "app_option_323": {
+        "name": "Temperature"
+      },
+      "app_option_668": {
+        "name": "TwinDos programme"
+      },
+      "app_start_mode": {
+        "name": "Delayed start",
+        "state": {
+          "off": "Off",
+          "start_at": "Start at",
+          "finish_at": "Finish at"
+        }
+      }
+    },
+    "time": {
+      "app_start_at": {
+        "name": "Start at"
+      },
+      "app_finish_at": {
+        "name": "Finish at"
       }
     }
   },
@@ -535,6 +1077,20 @@
     "mappi_login": {
       "title": "The Miele app login has expired",
       "description": "Open the options of Miele Cloud and log in to the Miele app API again. Everything from the public API keeps working."
+    }
+  },
+  "exceptions": {
+    "setting_not_changed": {
+      "message": "The setting was not changed: {error}"
+    },
+    "program_not_changed": {
+      "message": "The programme was not changed: {error}"
+    },
+    "command_rejected": {
+      "message": "Miele rejected the command: {error}"
+    },
+    "start_time_out_of_range": {
+      "message": "The appliance does not allow this time"
     }
   }
 }

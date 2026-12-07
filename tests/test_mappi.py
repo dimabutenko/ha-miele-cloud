@@ -158,14 +158,107 @@ def test_login():
     assert m.code_from_redirect("https://example.org/?code=c1&state=abc", "abc") is None
 
 
-def test_match_and_scrub():
-    uuid = "12345678-1234-1234-1234-123456789012"
-    listing = json.dumps({"wifi": [{"id": uuid, "ident": {"serialNo": "000111"}},
-                                   {"id": "other", "ident": {"serialNo": "999"}}], "nonWifi": []})
-    assert m.match_appliances(listing, {"000111", "222"}) == {"000111": uuid}
-    assert m.match_appliances("{}", {"000111"}) == {}
-    result = m.scrub({"/devices/000111/state": {"fab": "000111", "id": uuid, "n": 5}}, {"000111": "<serial 1>"})
+UUID = "12345678-1234-1234-1234-123456789012"
+
+
+def listing(overall="ON", remote=True):
+    return {"nonWifi": [], "wifi": [{
+        "id": UUID,
+        "ident": {"serialNo": "000111", "applianceType": "TUMBLE_DRYER", "techType": "T1", "applianceName": "",
+                  "localizedType": "Dryer", "materialNo": "m"},
+        "state": {"overall": overall, "remoteOperationStatus": {"isRemoteControlActivated": remote}},
+        "controls": [{"id": 95, "secret": MAC}],
+    }]}
+
+
+def test_appliance_list():
+    tree = m.ApplianceList()
+    assert tree.handle("FULL", json.dumps(listing()))
+    no_network(tree.data)
+    found = tree.appliances()["000111"]
+    assert (found.appliance_id, found.type_raw, found.name, found.overall) == (UUID, 2, None, "ON")
+    assert found.remote_control is True
+    own = f"$.wifi[?(@.id=='{UUID}')]"
+    assert update(tree, replace(own + ".state.overall", "OFF"))
+    assert tree.appliances()["000111"].overall == "OFF"
+    assert not update(tree, replace(own + ".controls[?(@.id==95)].secret", IP))
+    assert update(tree, {"op": "add", "path": "/wifi/-",
+                         "value": {"id": "b", "ident": {"serialNo": "2"}, "controls": [MAC]}})
+    assert set(tree.appliances()) == {"000111", "2"}
+    no_network(tree.data)
+    assert fails(lambda: update(tree, replace("$.wifi[?(@.id=='nobody')].state.overall", "ON")))
+    assert not tree.handle("EMPTY", "{}")
+
+
+def test_scrub():
+    result = m.scrub({"/devices/000111/state": {"fab": "000111", "id": UUID, "n": 5}}, {"000111": "<serial 1>"})
     assert result == {"/devices/<serial 1>/state": {"fab": "<serial 1>", "id": "<uuid>", "n": 5}}
+
+
+def test_network_control_keeps_only_the_requests():
+    tree = copy.deepcopy(TREE)
+    tree["controls"]["data"].append({"id": 5, "type": "COM_BASE", "status": {"ip": IP},
+                                     "supportedUserRequests": [{"id": 1}]})
+    appliance = m.ApplianceTree()
+    appliance.handle("FULL", json.dumps(tree))
+    own = "$.controls.data[?(@.id==5)]"
+    update(appliance, replace(own + ".status", {"ip": IP}), replace(own + ".status.ip", IP),
+           {"op": "add", "path": own + ".supportedUserRequests[-]", "value": {"id": 53}})
+    no_network(appliance.data)
+    assert m.parse_appliance(appliance.data).requests[5] == (1, 53)
+
+
+NOW = datetime(2030, 1, 1, 13, 0, tzinfo=timezone.utc)
+
+
+def program_state(status, phase=0, program=10047, remaining=600, control=True, overall="ON", door=136314882):
+    controls = [{"id": 1, "type": "DEVICE", "status": {"id": 1, "currentPhase": {"id": 0, "attributes": [
+        {"id": 107, "value": {"type": "PARAMETER_VALUE", "value": door}}]}}}]
+    if control:
+        controls.append({
+            "id": 98, "type": "WASHING_DRUM", "status": {"id": status, "currentPhase": {"id": phase, "name": " "}},
+            "operation": {"id": program, "name": "Own name", "details": [item(339, "S", remaining)],
+                          "parameters": [item(323, "C", {"value": 40}), item(294, "RPM", {"value": 1200}),
+                                         item(118, "L", {"value": "DRYINGLEVEL_NORMAL"})]},
+        })
+    found = m.Listed("a", "s", overall=overall, remote_control=False)
+    return m.public_state(m.parse_appliance({"controls": {"data": controls}}), found, "en", NOW)
+
+
+def test_status_in_public_codes():
+    codes = {1001: 4, 1002: 5, 1003: 6, 1006: 9}
+    assert {k: program_state(k)["status_raw"] for k in codes} == codes
+    assert program_state(1000)["status_raw"] == 3 and program_state(1000, program=0)["status_raw"] == 2
+    assert program_state(4242)["status_raw"] is None
+    # The dryer says "completed" while it still cools: that is not "end of programme".
+    cooling = program_state(1004, 11055, remaining=300)
+    assert cooling["status_raw"] == 5 and cooling["remaining_min"] == 0
+    assert cooling["phase_key"] == "comfort_cooling_finish"
+    assert program_state(1004, 11029)["status_raw"] == 5 and program_state(1004, 11012)["status_raw"] == 7
+    assert program_state(1004)["status_raw"] == 7
+    assert program_state(0, control=False)["status_raw"] == 2
+    assert program_state(0, control=False, overall="OFF")["status_raw"] == 1
+    assert program_state(1002, overall="OFF")["status_raw"] == 5  # the program control wins over the list
+    assert program_state(1002, overall="NOT_CONNECTED")["status_raw"] == 255
+    failed = program_state(1002, overall="FAILURE")
+    assert failed["status_raw"] == 8 and failed["failure"] is True
+
+
+def test_state_values():
+    s = program_state(1002, 11018, remaining=978)
+    assert (s["program"], s["program_key"], s["program_id"]) == ("Bed linen", "bed_linens", 10047)
+    assert (s["phase"], s["phase_key"], s["phase_raw"]) == ("Drying", "drying", 11018)
+    assert s["remaining_min"] == 17 and s["target_temp"] == 40 and s["spin_speed"] == 1200
+    assert s["drying_step"] == "Cupboard Dry" and s["door_open"] is False and s["full_remote_control"] is False
+    assert program_state(1000, door=136314881)["door_open"] is True
+    new = program_state(1002, program=99999)
+    assert new["program"] == "Own name" and new["program_key"] == "own_name" and new["phase"] is None
+
+
+def test_delayed_start_state():
+    parameters = {307: m.Value(307, None, None, 15 * 3600, minimum=0, maximum=130000)}
+    state = m.ApplianceState(program=m.Program(status_id=1001, control_id=98, parameters=parameters))
+    assert m.public_state(state, None, "en", NOW)["start_in_min"] == 120
 
 
 def test_values_for_entities():
@@ -221,8 +314,8 @@ def test_writable_settings():
     assert m.writable(values[187]) and not m.writable(values[288]) and not m.writable(None)
     assert (values[99].minimum, values[99].maximum, values[99].step) == (1, 10, 1)
     assert m.setting_options(values[446]) == {"30 min": 30, "60 min": 60}
-    kept, dropped = m.sanitize([{"id": 324, "dataFormat": "STRINGUTF8"}, {"id": 900, "dataFormat": "STRINGUTF8"}])
-    assert "dataFormat" in kept and "dataFormat" not in dropped
+    kept, mode, dropped = m.sanitize([{"id": i, "dataFormat": "STRINGUTF8"} for i in (324, 395, 900)])
+    assert "dataFormat" in kept and "dataFormat" in mode and "dataFormat" not in dropped
     # service and factory values stay out, whatever the server says about them
     allowed = {*m.SWITCH_SETTINGS, *m.NUMBER_SETTINGS, *m.SELECT_SETTINGS}
     assert not allowed & {216, 217, 267, 268, 275, 489, 626, 627, 639, 699, 710, 786}

@@ -27,11 +27,11 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from .app_entities import async_add_app_sensors
-from .const import CONF_MAPPI, DOMAIN, DRYING_TYPES, LAST_USED_TYPES, SPIN_TYPES, WATER_TYPES
+from .const import CYCLE_TYPES, DOMAIN, DRYING_TYPES, SPIN_TYPES, WATER_TYPES
 from .coordinator import MieleConfigEntry, MieleCoordinator, MieleDevice
 from .entity import MieleEntity, async_add_for_devices
-from .mappi_model import number
-from .model import START_SETTLE, STATUS_OPTIONS, snake
+from .mappi_model import number, running_consumption
+from .model import START_SETTLE, STATUS_OPTIONS
 
 PARALLEL_UPDATES = 0
 
@@ -62,59 +62,28 @@ def _progress(dev: MieleDevice) -> float | None:
 
 
 def _elapsed(dev: MieleDevice) -> float | None:
-    elapsed = dev.tracker.elapsed_min(dev.state, dt_util.utcnow())
-    return round(elapsed, 1) if elapsed is not None and dev.tracker.is_active else None
+    elapsed = dev.tracker.elapsed_min(dt_util.utcnow())
+    return round(elapsed, 1) if elapsed is not None else None
 
 
-def _eco(dev: MieleDevice, key: str) -> float | None:
-    """A value of `ecoFeedback` (null while the appliance is off or the type has none)."""
-    eco = dev.state.eco
-    part = eco.get(key) if isinstance(eco, dict) else None
-    value = part.get("value") if isinstance(part, dict) else None
-    value = value if isinstance(value, (int, float)) else None
-    a = dev.tracker.active
-    if value and a and a.get("start_source") == "transition" and a.get("started_at"):
-        # The start of a cycle still carries a figure that is not this cycle's (0.54 kWh and 38.6 L,
-        # for 11 s one time and for 50 s another time, then it drops to ~1 L): it is the figure
-        # seen when the cycle was first noticed and it does not change. Show nothing until it does.
-        if dt_util.utcnow() - a["started_at"] < timedelta(minutes=5):
-            if dev.eco_start.get("at") != a["started_at"]:
-                dev.eco_start.clear()
-                dev.eco_start["at"] = a["started_at"]
-            if key not in dev.eco_start:
-                dev.eco_start_log.append(
-                    {"at": a["started_at"].isoformat(), "program_id": dev.state.program_id, key: value}
-                )
-                del dev.eco_start_log[:-20]
-            first = dev.eco_start.setdefault(key, value)
-            if value == first:
-                return None
-    return value
-
-
-def _current(dev: MieleDevice, key: str, metric: str) -> float | None:
-    """The public API while it reports the figure at all, else the app API (the dryer)."""
-    if dev.public_running(key) is not None:
-        return _eco(dev, key)
-    if not dev.tracker.is_active:
+def _current(dev: MieleDevice, metric: str) -> float | None:
+    """What the running program has used so far."""
+    if not dev.tracker.is_active or dev.app is None:
         return None
-    started = (dev.tracker.active or {}).get("started_at")
+    started = dev.tracker.active.get("started_at")
     if started and dt_util.utcnow() - started < START_SETTLE:
         # may still be the figure of the previous cycle
         return None
-    return dev.running_consumption()[metric]
+    return running_consumption(dev.app)[metric]
 
 
 def _twindos_level(dev: MieleDevice, number_: int) -> Any:
-    app = number(dev.app.settings, 479 + number_) if dev.app else None
-    return app if app is not None else dev.filling.get(f"twinDosContainer{number_}FillingLevel")
+    return number(dev.app.settings, 479 + number_) if dev.app else None
 
 
-def _forecast_percent(dev: MieleDevice, key: str) -> float | None:
-    """The relative forecast of the program (0..1 in the API) in percent."""
-    eco = dev.state.eco
-    value = eco.get(key) if isinstance(eco, dict) else None
-    return round(value * 100, 0) if isinstance(value, (int, float)) else None
+def _forecast(value: float | None) -> float | None:
+    """The forecast as a fraction, as the attribute has it."""
+    return None if value is None else value / 100
 
 
 def _total(dev: MieleDevice, key: str) -> Any:
@@ -148,6 +117,7 @@ class MieleSensorDescription(SensorEntityDescription):
     value_fn: Callable[[MieleDevice], Any]
     attrs_fn: Callable[[MieleDevice], dict[str, Any]] | None = None
     types: set[int] | None = None  # None = every device type
+    stored: bool = False  # counted by the integration: shown also while the appliance is silent
     # Timestamps jitter by seconds between pushes; ignore moves below this.
     hysteresis: timedelta | None = None
 
@@ -168,7 +138,7 @@ SENSORS: tuple[MieleSensorDescription, ...] = (
         # `program_key` is the stable English key (the state may be localised).
         attrs_fn=lambda d: {
             "program_id": d.state.program_id,
-            "program_key": snake(d.state.program_en),
+            "program_key": d.state.program_key,
         },
     ),
     MieleSensorDescription(
@@ -177,7 +147,7 @@ SENSORS: tuple[MieleSensorDescription, ...] = (
         value_fn=lambda d: d.state.phase,
         attrs_fn=lambda d: {
             "phase_id": d.state.phase_raw,
-            "phase_key": snake(d.state.phase_en),
+            "phase_key": d.state.phase_key,
         },
     ),
     MieleSensorDescription(
@@ -243,6 +213,7 @@ SENSORS: tuple[MieleSensorDescription, ...] = (
     ),
     MieleSensorDescription(
         key="last_cycle_program",
+        stored=True,
         translation_key="last_cycle_program",
         value_fn=lambda d: _last(d, "program"),
         attrs_fn=lambda d: {
@@ -262,33 +233,37 @@ SENSORS: tuple[MieleSensorDescription, ...] = (
                 for i in reversed(d.tracker.finished[-5:])
             ],
         },
-        types=LAST_USED_TYPES,
+        types=CYCLE_TYPES,
     ),
     MieleSensorDescription(
         key="last_cycle_start",
+        stored=True,
         translation_key="last_cycle_start",
         device_class=SensorDeviceClass.TIMESTAMP,
         value_fn=lambda d: _last(d, "start"),
-        types=LAST_USED_TYPES,
+        types=CYCLE_TYPES,
     ),
     MieleSensorDescription(
         key="last_cycle_end",
+        stored=True,
         translation_key="last_cycle_end",
         device_class=SensorDeviceClass.TIMESTAMP,
         value_fn=lambda d: _last(d, "end"),
-        types=LAST_USED_TYPES,
+        types=CYCLE_TYPES,
     ),
     MieleSensorDescription(
         key="last_cycle_energy",
+        stored=True,
         translation_key="last_cycle_energy",
         device_class=SensorDeviceClass.ENERGY,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         suggested_display_precision=2,
         value_fn=lambda d: _last(d, "energy_kwh"),
-        types=LAST_USED_TYPES,
+        types=CYCLE_TYPES,
     ),
     MieleSensorDescription(
         key="last_cycle_water",
+        stored=True,
         translation_key="last_cycle_water",
         device_class=SensorDeviceClass.WATER,
         native_unit_of_measurement=UnitOfVolume.LITERS,
@@ -298,19 +273,21 @@ SENSORS: tuple[MieleSensorDescription, ...] = (
     ),
     MieleSensorDescription(
         key="last_cycle_duration",
+        stored=True,
         translation_key="last_cycle_duration",
         device_class=SensorDeviceClass.DURATION,
         native_unit_of_measurement=UnitOfTime.MINUTES,
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=0,
         value_fn=lambda d: _last(d, "duration_min"),
-        types=LAST_USED_TYPES,
+        types=CYCLE_TYPES,
     ),
     # Lifetime counters (total_increasing): they feed Home Assistant's long-term statistics, so
     # a statistics graph with `change` per 5 minutes / hour / day shows what each cycle used,
     # and the Energy dashboard can take `energy_total` as an individual device.
     MieleSensorDescription(
         key="runtime_total",
+        stored=True,
         translation_key="runtime_total",
         device_class=SensorDeviceClass.DURATION,
         native_unit_of_measurement=UnitOfTime.HOURS,
@@ -318,20 +295,22 @@ SENSORS: tuple[MieleSensorDescription, ...] = (
         suggested_display_precision=1,
         value_fn=_runtime_hours,
         attrs_fn=_cycle_stats,
-        types=LAST_USED_TYPES,
+        types=CYCLE_TYPES,
     ),
     MieleSensorDescription(
         key="energy_total",
+        stored=True,
         translation_key="energy_total",
         device_class=SensorDeviceClass.ENERGY,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         state_class=SensorStateClass.TOTAL_INCREASING,
         suggested_display_precision=2,
         value_fn=lambda d: _consumption_total(d, "energy_kwh", "energy_kwh"),
-        types=LAST_USED_TYPES,  # unknown until consumption is reported (dryers: by the app API only)
+        types=CYCLE_TYPES,  # unknown until consumption is reported
     ),
     MieleSensorDescription(
         key="water_total",
+        stored=True,
         translation_key="water_total",
         device_class=SensorDeviceClass.WATER,
         native_unit_of_measurement=UnitOfVolume.LITERS,
@@ -340,18 +319,18 @@ SENSORS: tuple[MieleSensorDescription, ...] = (
         value_fn=lambda d: _consumption_total(d, "water_l", "water_l"),
         types=WATER_TYPES,
     ),
-    # The running program's consumption so far, from `ecoFeedback` (washers while a program is
-    # selected or running). The values are calculated by the appliance, not measured; no state
-    # class on purpose: they start from 0 with every program, the totals are counted elsewhere.
+    # The running program's consumption so far. The values are calculated by the appliance, not
+    # measured; no state class on purpose: they start from 0 with every program, the totals are
+    # counted elsewhere.
     MieleSensorDescription(
         key="current_energy",
         translation_key="current_energy",
         device_class=SensorDeviceClass.ENERGY,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         suggested_display_precision=2,
-        value_fn=lambda d: _current(d, "currentEnergyConsumption", "energy_kwh"),
-        attrs_fn=lambda d: {"forecast": (d.state.eco or {}).get("energyForecast")},
-        types=LAST_USED_TYPES,
+        value_fn=lambda d: _current(d, "energy_kwh"),
+        attrs_fn=lambda d: {"forecast": _forecast(d.state.energy_forecast)},
+        types=CYCLE_TYPES,
     ),
     MieleSensorDescription(
         key="current_water",
@@ -359,47 +338,24 @@ SENSORS: tuple[MieleSensorDescription, ...] = (
         device_class=SensorDeviceClass.WATER,
         native_unit_of_measurement=UnitOfVolume.LITERS,
         suggested_display_precision=1,
-        value_fn=lambda d: _current(d, "currentWaterConsumption", "water_l"),
-        attrs_fn=lambda d: {"forecast": (d.state.eco or {}).get("waterForecast")},
+        value_fn=lambda d: _current(d, "water_l"),
+        attrs_fn=lambda d: {"forecast": _forecast(d.state.water_forecast)},
         types=WATER_TYPES,
     ),
     MieleSensorDescription(
         key="energy_forecast",
         translation_key="energy_forecast",
         native_unit_of_measurement=PERCENTAGE,
-        value_fn=lambda d: _forecast_percent(d, "energyForecast"),
-        types=LAST_USED_TYPES,
+        value_fn=lambda d: d.state.energy_forecast,
+        types=CYCLE_TYPES,
     ),
     MieleSensorDescription(
         key="water_forecast",
         translation_key="water_forecast",
         native_unit_of_measurement=PERCENTAGE,
-        value_fn=lambda d: _forecast_percent(d, "waterForecast"),
+        value_fn=lambda d: d.state.water_forecast,
         types=WATER_TYPES,
     ),
-    MieleSensorDescription(
-        key="temperature",
-        translation_key="temperature",
-        device_class=SensorDeviceClass.TEMPERATURE,
-        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
-        state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda d: d.state.temperature_c,
-        types=LAST_USED_TYPES,
-    ),
-    MieleSensorDescription(
-        key="program_type",
-        translation_key="program_type",
-        value_fn=lambda d: d.state.program_type,
-        types=LAST_USED_TYPES,
-    ),
-    MieleSensorDescription(
-        key="failure_message",
-        translation_key="failure_message",
-        value_fn=lambda d: (d.failure or {}).get("message"),
-        attrs_fn=lambda d: {"error_number": (d.failure or {}).get("error_number")},
-    ),
-    # The fill levels of the TwinDos bottles: the API defines them but returns null for the WQ1000
-    # today. Kept on purpose, so they show up the day Miele starts to report them.
     MieleSensorDescription(
         key="twindos_1_level",
         translation_key="twindos_1_level",
@@ -438,6 +394,7 @@ class MieleSensor(MieleEntity, SensorEntity):
     ) -> None:
         super().__init__(coordinator, fab, description.key)
         self.entity_description = description
+        self._live = not description.stored
         self._last_ts: datetime | None = None
 
     @property
@@ -472,7 +429,6 @@ async def async_setup_entry(
         setting = {"twindos_1_level": 480, "twindos_2_level": 481}.get(key)
         return (
             setting is not None
-            and CONF_MAPPI in entry.data
             and registry.async_get_entity_id("number", DOMAIN, f"{fab}_app_set_{setting}") is not None
         )
 

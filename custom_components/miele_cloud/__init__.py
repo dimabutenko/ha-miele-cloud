@@ -1,50 +1,56 @@
-"""Miele Cloud: Miele 3rd party API with SSE push updates."""
+"""Miele Cloud: Miele appliances through the API of the Miele app, with push updates."""
 
 from __future__ import annotations
+
+from datetime import timedelta
 
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.core import Event, HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
-from homeassistant.helpers import config_entry_oauth2_flow
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.event import async_track_time_interval
 
-from .api import MieleApi
-from .const import CATALOG_LANGUAGES, CONF_LANGUAGE, CONF_MAPPI, DEFAULT_LANGUAGE, DOMAIN
+from .const import CONF_LANGUAGE, CONF_MAPPI, DEFAULT_LANGUAGE, DOMAIN
 from .coordinator import MieleConfigEntry, MieleCoordinator
-from .mappi import MappiSource
+from .mappi_api import MappiAuthError, MappiError
+from .mappi_model import PatchError
 
 PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.BUTTON, Platform.EVENT, Platform.NUMBER,
              Platform.SELECT, Platform.SWITCH, Platform.TIME]
 
+TICK = timedelta(seconds=60)
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: MieleConfigEntry) -> bool:
+    """1.1 -> 1.2: the 3rd party API is gone, its token with it. The entry, and so the stored
+    cycles, totals and entities, stays; without an app login it asks for one."""
+    if entry.version > 1:
+        return False
+    if entry.minor_version < 2:
+        data = {k: v for k, v in entry.data.items() if k not in ("auth_implementation", "token")}
+        hass.config_entries.async_update_entry(entry, data=data, minor_version=2)
+    return True
+
 
 async def async_setup_entry(hass: HomeAssistant, entry: MieleConfigEntry) -> bool:
+    ir.async_delete_issue(hass, DOMAIN, "mappi_login")  # of versions with the login as an option
+    if CONF_MAPPI not in entry.data:
+        raise ConfigEntryAuthFailed("Log in with the Miele account")
+
+    coordinator = MieleCoordinator(hass, entry, entry.options.get(CONF_LANGUAGE, DEFAULT_LANGUAGE))
     try:
-        implementation = (
-            await config_entry_oauth2_flow.async_get_config_entry_implementation(hass, entry)
-        )
-    except config_entry_oauth2_flow.ImplementationUnavailableError as err:
-        raise ConfigEntryNotReady("OAuth2 implementation unavailable") from err
-    except ValueError as err:
-        raise ConfigEntryAuthFailed("Application credentials are missing") from err
-
-    language = entry.options.get(CONF_LANGUAGE, DEFAULT_LANGUAGE)
-    catalog = language if language in CATALOG_LANGUAGES else None
-    language = None if catalog else language  # the cloud is asked for English, the stream is English
-
-    session = config_entry_oauth2_flow.OAuth2Session(hass, entry, implementation)
-    coordinator = MieleCoordinator(hass, entry, MieleApi(hass, session, language), language, catalog)
-    await coordinator.async_load()
-    await coordinator.async_config_entry_first_refresh()
+        await coordinator.async_start()
+    except MappiAuthError as err:
+        raise ConfigEntryAuthFailed(str(err)) from err
+    except (MappiError, PatchError) as err:
+        raise ConfigEntryNotReady(str(err)) from err
+    if not coordinator.devices:
+        raise ConfigEntryNotReady("The account lists no appliances")
     entry.runtime_data = coordinator
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    entry.async_create_background_task(hass, coordinator.run_events(), f"{DOMAIN}_events")
-    if CONF_MAPPI in entry.data:
-        coordinator.mappi = MappiSource(
-            hass, entry, language or DEFAULT_LANGUAGE, coordinator.app_changed
-        )
-        entry.async_create_background_task(
-            hass, coordinator.mappi.run(set(coordinator.devices)), f"{DOMAIN}_mappi"
-        )
+    coordinator.mappi.start()
+    entry.async_on_unload(async_track_time_interval(hass, coordinator.tick, TICK))
 
     async def _flush(_: Event | None = None) -> None:
         await coordinator.async_save_now()
@@ -53,18 +59,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: MieleConfigEntry) -> boo
     entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _flush))
     entry.async_on_unload(_flush)
 
-    # Reload only when the settings change. The entry is updated on every token refresh too
-    # (hourly); reloading then made all entities unavailable for a few seconds.
-    def _settings(current: MieleConfigEntry) -> tuple[str, str | None]:
-        return (
-            current.options.get(CONF_LANGUAGE, DEFAULT_LANGUAGE),
-            (current.data.get(CONF_MAPPI) or {}).get("login_id"),  # changes with every login
-        )
-
-    configured = _settings(entry)
+    # Reload only when the options change: the entry is updated on every token refresh too.
+    language = entry.options.get(CONF_LANGUAGE, DEFAULT_LANGUAGE)
 
     async def _options_updated(hass: HomeAssistant, updated: MieleConfigEntry) -> None:
-        if _settings(updated) != configured:
+        if updated.options.get(CONF_LANGUAGE, DEFAULT_LANGUAGE) != language:
             await hass.config_entries.async_reload(updated.entry_id)
 
     entry.async_on_unload(entry.add_update_listener(_options_updated))

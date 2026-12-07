@@ -31,6 +31,9 @@ STATUS_KEYS: dict[int, str] = {
 STATUS_OPTIONS = list(STATUS_KEYS.values())
 
 STATUS_END = 7
+# Phase ids (the same set as in mappi_model, which this module does not import).
+COOLING_PHASES = frozenset({11008, 11027, 11038, 11046, 11055})
+ANTI_CREASE_PHASES = frozenset({11011, 11029})
 # A paused or interrupted cycle is still the same cycle.
 CYCLE_STATUSES = {5, 6, 9, 11}
 WAITING_STATUSES = {3, 4}
@@ -45,127 +48,36 @@ MIN_CYCLE_MINUTES = 3  # shorter "cycles" are button presses, not programs
 MAX_GAP = timedelta(minutes=3)  # downtime after which a start can no longer be trusted
 
 
-def hm_to_minutes(value: Any) -> int | None:
-    """Convert Miele's [hours, minutes] pair to minutes."""
-    if (
-        isinstance(value, (list, tuple))
-        and len(value) == 2
-        and all(isinstance(x, int) and not isinstance(x, bool) for x in value)
-    ):
-        return value[0] * 60 + value[1]
-    return None
-
-
-def _localized(obj: Any) -> str | None:
-    if isinstance(obj, dict):
-        val = obj.get("value_localized")
-        if isinstance(val, str) and val.strip():
-            return val.strip()
-    return None
-
-
-def _raw(obj: Any) -> int | None:
-    if isinstance(obj, dict):
-        val = obj.get("value_raw")
-        if isinstance(val, int) and not isinstance(val, bool):
-            return val
-    return None
-
-
 @dataclass(frozen=True)
 class DeviceState:
-    """Parsed `state` object."""
+    """What an appliance reports, in the status codes and keys of Miele's 3rd party API."""
 
-    status_raw: int | None
-    program_id: int | None
-    program: str | None
-    phase_raw: int | None
-    phase: str | None
-    remaining_min: int | None
-    start_in_min: int | None
-    elapsed_min: int | None
-    door_open: bool | None
-    failure: bool | None
-    info: bool | None
-    full_remote_control: bool | None
-    mobile_start: bool | None
-    spin_speed: int | None
-    drying_step: str | None
-    eco: dict[str, Any] | None
-    # The English names the stream delivers, kept when the displayed names are localised:
-    # they are what the `program_key` / `phase_key` attributes are made of.
-    program_en: str | None = None
-    phase_en: str | None = None
+    status_raw: int | None = None
+    program_id: int | None = None
+    program: str | None = None
+    # Stable English keys (the shown names may be localised).
+    program_key: str | None = None
+    phase_raw: int | None = None
+    phase: str | None = None
+    phase_key: str | None = None
+    remaining_min: int | None = None
+    start_in_min: int | None = None
+    door_open: bool | None = None
+    failure: bool | None = None
+    info: bool | None = None
+    full_remote_control: bool | None = None
+    mobile_start: bool | None = None
+    spin_speed: int | None = None
+    drying_step: str | None = None
     # The temperature selected for the program (not a measured one), in degrees Celsius.
     target_temp: float | None = None
-    # The measured temperature (washers and dryers report none), and a few more fields the API has.
-    temperature_c: float | None = None
-    program_type: str | None = None
-    drying_step_raw: int | None = None
-    program_type_raw: int | None = None
-    smart_grid: bool | None = None
+    # The relative forecast of the program, percent.
+    energy_forecast: float | None = None
+    water_forecast: float | None = None
 
     @property
     def status_key(self) -> str | None:
         return STATUS_KEYS.get(self.status_raw) if self.status_raw is not None else None
-
-
-def _target_temperature(raw: dict[str, Any]) -> float | None:
-    """`targetTemperature` is a list of up to three entries in hundredths of a degree; -32768
-    marks a missing value. Washers report the selected temperature here once a program is chosen."""
-    return _temperature(raw, "targetTemperature")
-
-
-def _temperature(raw: dict[str, Any], key: str) -> float | None:
-    temps = raw.get(key)
-    if isinstance(temps, dict):
-        temps = [temps]
-    if not isinstance(temps, list):
-        return None
-    for item in temps:
-        value = item.get("value_raw") if isinstance(item, dict) else None
-        if isinstance(value, (int, float)) and not isinstance(value, bool) and value != -32768:
-            return round(value / 100, 1)
-    return None
-
-
-def parse_state(raw: dict[str, Any] | None) -> DeviceState:
-    raw = raw or {}
-    program_id = _raw(raw.get("ProgramID"))
-    program = _localized(raw.get("ProgramID"))
-    if program is None and program_id:
-        program = f"Program {program_id}"
-    if program_id == 0:
-        program_id = None
-    phase_raw = _raw(raw.get("programPhase"))
-    remote = raw.get("remoteEnable") if isinstance(raw.get("remoteEnable"), dict) else {}
-    start_in = hm_to_minutes(raw.get("startTime"))
-    return DeviceState(
-        status_raw=_raw(raw.get("status")),
-        program_id=program_id,
-        program=program,
-        phase_raw=phase_raw or None,
-        phase=_localized(raw.get("programPhase")),
-        remaining_min=hm_to_minutes(raw.get("remainingTime")),
-        start_in_min=start_in if start_in else None,
-        elapsed_min=hm_to_minutes(raw.get("elapsedTime")),
-        door_open=raw.get("signalDoor") if isinstance(raw.get("signalDoor"), bool) else None,
-        failure=raw.get("signalFailure") if isinstance(raw.get("signalFailure"), bool) else None,
-        info=raw.get("signalInfo") if isinstance(raw.get("signalInfo"), bool) else None,
-        full_remote_control=remote.get("fullRemoteControl"),
-        mobile_start=remote.get("mobileStart"),
-        spin_speed=_raw(raw.get("spinningSpeed")),
-        drying_step=_localized(raw.get("dryingStep")),
-        eco=raw.get("ecoFeedback") if isinstance(raw.get("ecoFeedback"), dict) else None,
-        program_en=program,
-        phase_en=_localized(raw.get("programPhase")),
-        target_temp=_target_temperature(raw),
-        temperature_c=_temperature(raw, "temperature"),
-        program_type=_localized(raw.get("programType")),
-        drying_step_raw=_raw(raw.get("dryingStep")),
-        program_type_raw=_raw(raw.get("programType")),
-        smart_grid=remote.get("smartGrid") if isinstance(remote.get("smartGrid"), bool) else None,
-    )
 
 
 def snake(value: str | None) -> str | None:
@@ -173,43 +85,6 @@ def snake(value: str | None) -> str | None:
     if not value:
         return None
     return re.sub(r"[^a-z0-9]+", "_", value.lower()).strip("_") or None
-
-
-def learn_names(raw_state: dict[str, Any] | None) -> tuple[tuple[int, str] | None, tuple[int, str] | None]:
-    """Return ((program_id, name), (phase_id, name)) from a localised raw state."""
-    raw_state = raw_state or {}
-    prog = phase = None
-    pid, pname = _raw(raw_state.get("ProgramID")), _localized(raw_state.get("ProgramID"))
-    if pid and pname:
-        prog = (pid, pname)
-    fid, fname = _raw(raw_state.get("programPhase")), _localized(raw_state.get("programPhase"))
-    if fid and fname:
-        phase = (fid, fname)
-    return prog, phase
-
-
-def parse_last_used(raw: Any) -> list[dict[str, Any]]:
-    """Normalise `lastUsedPrograms` (newest first)."""
-    out: list[dict[str, Any]] = []
-    if not isinstance(raw, list):
-        return out
-    for item in raw:
-        if not isinstance(item, dict):
-            continue
-        prog = item.get("ProgramID") or item.get("programId")
-        water = item.get("waterConsumption")
-        energy = item.get("energyConsumption")
-        out.append(
-            {
-                "program_id": _raw(prog),
-                "program": _localized(prog),
-                "start": _parse_dt(item.get("startAt")),
-                "end": _parse_dt(item.get("endAt")),
-                "water_l": water.get("value") if isinstance(water, dict) else None,
-                "energy_kwh": energy.get("value") if isinstance(energy, dict) else None,
-            }
-        )
-    return out
 
 
 def _parse_dt(value: Any) -> datetime | None:
@@ -251,7 +126,7 @@ def _from_json(obj: Any, key: str | None = None) -> Any:
 def is_cooling(st: DeviceState) -> bool:
     """A dryer keeps cooling the laundry after the remaining time has reached 0:00 (phase
     "Comfort cooling" and the like) and does not release the door before it is done."""
-    return "cooling" in (st.phase_en or "").lower()
+    return st.phase_raw in COOLING_PHASES
 
 
 def phase_in_cycle(status_raw: int | None) -> bool:
@@ -262,21 +137,20 @@ def phase_in_cycle(status_raw: int | None) -> bool:
 
 def is_anti_crease(st: DeviceState) -> bool:
     """The crease guard after a dryer's (or a washer's) program: the drum turns now and then until
-    the user confirms on the appliance. It is a phase the API reports ("Finish • Anti-crease")."""
-    return "crease" in (st.phase_en or "").lower()
+    the user confirms on the appliance."""
+    return st.phase_raw in ANTI_CREASE_PHASES
 
 
 # ---------------------------------------------------------------- cycle tracker
 class CycleTracker:
     """Remembers when programs start and end and estimates progress / end time.
 
-    The API has neither the start time nor the total duration of a running
-    program and `elapsedTime` is empty on the new generation. So:
+    The cloud keeps no usable history of cycles. So:
 
     * the start is the moment the status turns to "running" (kept in storage, so
       a Home Assistant restart does not lose it);
-    * finished cycles are kept as a history (the cloud history is empty for
-      dryers) and, for washers, corrected with the server-side start/end;
+    * finished cycles are kept as a history; their consumption is topped up with
+      the appliance's own figure for the last cycle;
     * the typical duration of a program (median of past runs) fills the gaps
       when a cycle was already running and nothing is known about its start.
     """
@@ -289,8 +163,8 @@ class CycleTracker:
         self.last_seen: datetime | None = data.get("last_seen")
         self.planned_start: datetime | None = data.get("planned_start")
         # Lifetime counters for total_increasing sensors. `None` for energy/water until the
-        # cloud delivers the first value (dryers get none), so such a sensor stays unknown
-        # instead of showing a meaningless 0.
+        # appliance delivers the first value, so such a sensor stays unknown instead of
+        # showing a meaningless 0.
         if data.get("totals_version") != TOTALS_VERSION:
             # Counters of an older version may contain bookings of what are not cycles (entries of a
             # few seconds merged into real cycles): drop those records and count again.
@@ -469,6 +343,8 @@ class CycleTracker:
                 rec[key] = pair[1]
                 self._count_consumption(rec, now)
             changed = True
+        if changed:
+            self.events.append(("cycle_data_ready", self._event_payload(rec)))
         return changed
 
     def counted(self, offset_key: str) -> float:
@@ -632,7 +508,7 @@ class CycleTracker:
             # The real end: zero reached and not cooling any more (or status "end of program").
             "finished_at": None,
             "cooling_since": None,
-            "program_key": snake(st.program_en),
+            "program_key": st.program_key,
         }
 
     def _track(self, st: DeviceState, now: datetime) -> None:
@@ -734,103 +610,8 @@ class CycleTracker:
         self._count_runtime(self.finished[-1], duration)
         self.events.append(("cycle_finished", self._event_payload(self.finished[-1])))
 
-    # --------------------------------------------------------------- reconcile
-    def reconcile(self, items: list[dict[str, Any]], now: datetime | None = None) -> bool:
-        """Merge the server-side history (exact start/end, consumption).
-
-        Events are raised only for cycles that ended within the last 6 hours of `now`, so the
-        first start does not announce the five old cycles the cloud still remembers."""
-        changed = False
-        recent = timedelta(hours=6)
-        tol = timedelta(minutes=10)
-        for it in items:
-            start, end = it["start"], it["end"]
-            if start is None or end is None:
-                continue
-            # The cloud keeps entries of a few seconds (with consumption values of a whole wash).
-            # They are not cycles and must not be matched with, or merged into, a real one.
-            if (end - start).total_seconds() / 60 < MIN_CYCLE_MINUTES:
-                continue
-            rec = None
-            for r in self.finished:
-                if r.get("program_id") != it["program_id"] or not r.get("end"):
-                    continue
-                if abs(r["end"] - end) <= tol or (r.get("start") and abs(r["start"] - start) <= tol):
-                    rec = r
-                    break
-            minutes = round((end - start).total_seconds() / 60, 1)
-            if rec is None:
-                if minutes < MIN_CYCLE_MINUTES:
-                    continue
-                self.finished.append(
-                    {
-                        "program_id": it["program_id"],
-                        "program": it["program"],
-                        "start": start,
-                        "end": end,
-                        "duration_min": minutes,
-                        "program_min": minutes,
-                        "cooling_min": None,
-                        "first_remaining_min": None,
-                        "extensions": 0,
-                        "phases": [],
-                        "start_source": "server",
-                        "end_source": "server",
-                        "end_error_s": None,
-                        "water_l": it["water_l"],
-                        "energy_kwh": it["energy_kwh"],
-                    }
-                )
-                a = self.active
-                if a and a.get("program_id") == it["program_id"] and a.get("started_at") and abs(a["started_at"] - start) <= tol:
-                    # the history already has the cycle that is still open here: do not count twice
-                    for ckey in ("counted_energy", "counted_water"):
-                        if ckey in a:
-                            self.finished[-1][ckey] = a[ckey]
-                self._book_cycle(self.finished[-1])
-                self._count_runtime(self.finished[-1], minutes)
-                self._count_consumption(self.finished[-1])
-                if now is not None and now - end <= recent:
-                    self.events.append(("cycle_data_ready", self._event_payload(self.finished[-1])))
-                changed = True
-                continue
-            # a history entry without a figure does not erase what was counted
-            water = it["water_l"] if it["water_l"] is not None else rec.get("water_l")
-            energy = it["energy_kwh"] if it["energy_kwh"] is not None else rec.get("energy_kwh")
-            if rec.get("end_source") == "server" and rec["start"] == start:
-                if (rec["water_l"], rec["energy_kwh"]) != (water, energy):
-                    rec["water_l"], rec["energy_kwh"] = water, energy
-                    self._count_consumption(rec)
-                    changed = True
-                continue
-            first_server_match = rec.get("end_source") != "server"
-            if rec.get("start"):
-                rec["start_latency_s"] = round((rec["start"] - start).total_seconds(), 1)
-            rec["end_latency_s"] = round((rec["end"] - end).total_seconds(), 1)
-            rec.update(
-                start=start,
-                end=end,
-                duration_min=minutes,
-                program_min=minutes,
-                start_source="server",
-                end_source="server",
-                water_l=water,
-                energy_kwh=energy,
-            )
-            self._count_runtime(rec, minutes)
-            self._count_consumption(rec)
-            if first_server_match and now is not None and now - end <= recent:
-                self.events.append(("cycle_data_ready", self._event_payload(rec)))
-            changed = True
-        if changed:
-            self.finished.sort(key=lambda r: r["end"] or datetime.min)
-            self.finished = self.finished[-MAX_FINISHED:]
-        return changed
-
     # --------------------------------------------------------------- estimates
-    def elapsed_min(self, st: DeviceState, now: datetime) -> float | None:
-        if st.elapsed_min is not None:  # not provided by the new generation, but trust it if present
-            return float(st.elapsed_min)
+    def elapsed_min(self, now: datetime) -> float | None:
         a = self.active
         if not a or a["started_at"] is None:
             return None
@@ -846,7 +627,7 @@ class CycleTracker:
         a = self.active
         if a.get("zero_since") and a["started_at"]:
             return 100.0, round((a["zero_since"] - a["started_at"]).total_seconds() / 60, 1)
-        elapsed = self.elapsed_min(st, now)
+        elapsed = self.elapsed_min(now)
         rem = st.remaining_min
         if elapsed is None or rem is None:
             return None, None
@@ -885,79 +666,19 @@ class CycleTracker:
         return out
 
 
-# ------------------------------------------------------------ what the API starts to report
-def has_value(value: Any) -> bool:
-    """Whether an API field carries information (null, "", [], -32768 and lists/objects of
-    such do not; a boolean or a 0 do)."""
-    if value is None or value == "" or value == [] or (isinstance(value, int) and value == -32768 and not isinstance(value, bool)):
-        return False
-    if isinstance(value, dict):
-        return any(has_value(v) for k, v in value.items() if k not in ("unit", "key_localized"))
-    if isinstance(value, list):
-        return any(has_value(v) for v in value)
-    return True
-
-
-def watch_values(raw_state: dict[str, Any] | None) -> dict[str, Any]:
-    """The fields of `state` that these appliances do not report today but the API defines."""
-    raw_state = raw_state or {}
-    remote = raw_state.get("remoteEnable") if isinstance(raw_state.get("remoteEnable"), dict) else {}
-    return {
-        "state.ecoFeedback": raw_state.get("ecoFeedback"),
-        "state.dryingStep": raw_state.get("dryingStep"),
-        "state.elapsedTime": raw_state.get("elapsedTime"),
-        "state.temperature": raw_state.get("temperature"),
-        "state.coreTemperature": raw_state.get("coreTemperature"),
-        "state.plateStep": raw_state.get("plateStep"),
-        "state.ventilationStep": raw_state.get("ventilationStep"),
-        "state.batteryLevel": raw_state.get("batteryLevel"),
-        "state.smartGrid": remote.get("smartGrid"),
-    }
-
-
-class ApiWatcher:
-    """Notices when a field of the API that was always empty starts to carry data.
-
-    The first observation of a group of fields only records what is already there; after that,
-    a field that carries data for the first time is reported once (and never again, even if it
-    goes empty later)."""
+# ------------------------------------------------------------ told only once
+class Announced:
+    """Things reported once, such as an unknown program id (persisted)."""
 
     def __init__(self, data: dict[str, Any] | None = None) -> None:
-        data = data or {}
-        self.appeared: set[str] = set(data.get("appeared") or [])
-        self.groups: set[str] = set(data.get("groups") or [])
+        self.appeared: set[str] = set((data or {}).get("appeared") or [])
 
     def to_dict(self) -> dict[str, Any]:
-        return {"appeared": sorted(self.appeared), "groups": sorted(self.groups)}
+        return {"appeared": sorted(self.appeared)}
 
     def announce(self, key: str) -> bool:
-        """True the first time a key is seen (for things reported once, such as an unknown id)."""
+        """True the first time a key is seen."""
         if key in self.appeared:
             return False
         self.appeared.add(key)
         return True
-
-    def observe(self, group: str, values: dict[str, Any]) -> list[tuple[str, Any]]:
-        first = group not in self.groups
-        self.groups.add(group)
-        new: list[tuple[str, Any]] = []
-        for path, value in values.items():
-            if path in self.appeared or not has_value(value):
-                continue
-            self.appeared.add(path)
-            if not first:
-                new.append((path, value))
-        return new
-
-
-def parse_failure(raw: Any) -> dict[str, Any] | None:
-    """`failureDetails` is an object (or a list of them): {message, errorNumber}."""
-    if isinstance(raw, list):
-        raw = raw[0] if raw else None
-    if not isinstance(raw, dict):
-        return None
-    message = raw.get("message")
-    number = raw.get("errorNumber")
-    if message is None and number is None:
-        return None
-    return {"message": message, "error_number": number}

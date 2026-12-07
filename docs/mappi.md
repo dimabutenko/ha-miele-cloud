@@ -1,4 +1,8 @@
-# Second data source (MAPPI): design and roadmap
+# The Miele app API (MAPPI): notes
+
+**Since 0.7.0 it is the only source** (user decision, 2026-12-07); the 3rd party API was removed. The last state
+with both is tag `last-public-api`. Sections below that speak of a second or optional source, or of a source
+selection, record the way there; "The only source" overrides them.
 
 **Goal (user, 2026-12-07):** a full integration that can replace the Miele app, for the washer and the dryer
 alike; expose as much as can be read. The field table, the design and the stages are agreed, implementation may
@@ -205,10 +209,36 @@ closed):
 - Second recorded cycle (2026-12-07 16:07): detail 126 ended at 355 Wh at the program end; when the door was opened
   (17:46) statistic 3 became 391 and statistic 1 grew by exactly 391. The top-up rule holds.
 
-## Stages
+## The only source (0.7.0)
 
-1. MAPPI login, stream, parsing with tests, redaction. Read-only.
-2. Entities from the table above (implemented in `app_entities.py`, not yet run on a real Home Assistant).
-3. Source selection in the options flow.
-4. Remote start: investigate, agree, implement.
-5. Dashboard card.
+Entities keep the status codes and keys of the 3rd party API. Translation in `mappi_model.public_state`:
+
+| Value | From | Checked against |
+|---|---|---|
+| status 3 (programmed) / 2 | control 98 status 1000 with / without a program | recordings |
+| status 5, 6, 9, 4 | 1002, 1003, 1006, 1001 | recordings: 1002, 1006; app code: the others |
+| status 5 or 7 | 1004 ("completed"): 5 in a cooling or anti-crease phase, else 7 | dryer cooling and anti-crease; washer anti-crease assumed alike |
+| status 1 / 2 without control 98 | appliance list `state.overall` OFF / anything else | one answer of the list |
+| status 8, 255 | list FAILURE or device control status 8; list NOT_CONNECTED / DISCONNECTED | app code only |
+| remaining time | detail 339, seconds, rounded up; 0 once "completed" | recordings |
+| door | device control, attribute 107 | recordings |
+| delayed start | parameter 307 while status 4 | app code only |
+| remote control | list `isRemoteControlActivated`, else setting 267 | one answer of the list |
+| mobile start | user request 20 listed | recordings |
+| notification | any entry in `notifications` | dryer 19900 |
+| drying level, temperature, spin | parameters 118, 323, 294 (323 = 0, cold, is shown as unknown) | recordings |
+| forecasts | details 128, 129 (percent) | not compared with the 3rd party API |
+| power on / off | request 1 of control 5 / request 2 of control 1 | listed in data, never sent |
+
+- `program_key` / `phase_key`: from the app's English name with a few overrides (`PROGRAM_KEYS`, `PHASE_KEYS`).
+  The 3rd party API's names of programs never run are **not known**, so their keys are assumptions. Keys of cycles
+  already recorded are taken from the stored history.
+- Of the network control `COM_BASE` only the user requests are kept.
+- The appliance list is followed as a stream; only `id`, `ident`, `state` of an entry are kept. **Not verified:**
+  its updates and their paths, and whether it coexists with the appliance streams. After 4 streams closed early
+  within an hour it is polled every 15 minutes.
+- `cycle_data_ready` fires when statistics 3 / 4 of the finished cycle arrive.
+- Gone with the 3rd party API: `lastUsedPrograms`, failure details, program type, measured temperature, Smart Grid,
+  `miele_cloud_new_data`.
+- Not verified at all: failures, power on / off, pause, delayed start, a real Home Assistant, the config flow
+  login against Miele.

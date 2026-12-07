@@ -27,11 +27,13 @@ TRUSTED_DOMAINS = ("miele.com", "miele-iot.com")
 SECTIONS = ("controls", "operations", "settings", "statistics", "service")
 
 _DROPPED = "_dropped"
-_NETWORK_CONTROLS = {"COM_BASE", "COM_SETTINGS", "BLUETOOTH", "WIFI"}
+# A network control of which only the user requests are kept (power on lives there).
+_REQUESTS_ONLY = "_requests_only"
+_NETWORK_CONTROLS = {"COM_SETTINGS", "BLUETOOTH", "WIFI"}
 # IP address, security, SSID, DNS 1/2, gateway, netmask.
 _NETWORK_IDS = {183, 280, 302, 521, 522, 523, 524}
-# Language, time format, airway indicator: lists the dryer declares as free text.
-_TEXT_LISTS = {191, 324, 452}
+# Language, time format, delayed start mode, airway indicator: lists the dryer declares as free text.
+_TEXT_LISTS = {191, 324, 395, 452}
 _NETWORK_TEXT = re.compile(
     r"\b(?:\d{1,3}\.){3}\d{1,3}\b|\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b", re.IGNORECASE
 )
@@ -144,6 +146,13 @@ def _is_network(item: dict[str, Any]) -> bool:
 def sanitize(value: Any) -> Any:
     """A copy without network data."""
     if isinstance(value, dict):
+        if value.get("type") == "COM_BASE":
+            return {
+                "id": value.get("id"),
+                "type": "COM_BASE",
+                "supportedUserRequests": sanitize(value.get("supportedUserRequests") or []),
+                _REQUESTS_ONLY: True,
+            }
         if _is_network(value):
             return {"id": value.get("id"), _DROPPED: True}
         return {k: sanitize(v) for k, v in value.items()}
@@ -174,7 +183,7 @@ def scrub(value: Any, serials: dict[str, str]) -> Any:
 
 
 # ---------------------------------------------------------------------- patches
-_STEP = re.compile(r"\.([A-Za-z_]\w*)|\[\?\(@\.id==['\"]?(-?\d+)['\"]?\)\]|\[(-|\d+)\]")
+_STEP = re.compile(r"""\.([A-Za-z_]\w*)|\[\?\(@\.id==(?:(-?\d+)|'([^']*)'|"([^"]*)")\)\]|\[(-|\d+)\]""")
 
 
 def _steps(path: str) -> list[tuple[str, Any]]:
@@ -189,13 +198,15 @@ def _steps(path: str) -> list[tuple[str, Any]]:
         match = _STEP.match(path, position)
         if not match:
             raise PatchError(f"unknown path: {path}")
-        key, ident, index = match.groups()
+        key, number_, single, double, index = match.groups()
         if key is not None:
             steps.append(("key", key))
-        elif ident is not None:
-            steps.append(("id", int(ident)))
-        else:
+        elif index is not None:
             steps.append(("key", index))
+        else:
+            # numbers in a tree of an appliance, text (the appliance id) in the appliance list
+            ident = next(g for g in (number_, single, double) if g is not None)
+            steps.append(("id", int(ident) if ident.lstrip("-").isdigit() else ident))
         position = match.end()
     if not steps:
         raise PatchError(f"unknown path: {path}")
@@ -216,7 +227,7 @@ def _locate(node: Any, step: tuple[str, Any], path: str) -> Any:
     raise PatchError(f"nothing at {path}")
 
 
-def apply_operation(tree: dict[str, Any], operation: Any) -> None:
+def apply_operation(tree: dict[str, Any], operation: Any, roots: tuple[str, ...] = SECTIONS) -> None:
     if not isinstance(operation, dict):
         raise PatchError("an operation is not an object")
     op = operation.get("op")
@@ -226,10 +237,14 @@ def apply_operation(tree: dict[str, Any], operation: Any) -> None:
     if op != "remove" and "value" not in operation:
         raise PatchError(f"no value for {path}")
     steps = _steps(path)
-    if steps[0][1] not in SECTIONS:
+    if steps[0][1] not in roots:
         return  # a part of the tree that is not kept
     node: Any = tree
-    for position, step in enumerate(steps[:-1]):
+    for position, step in enumerate(steps):
+        if isinstance(node, dict) and node.get(_REQUESTS_ONLY) and step != ("key", "supportedUserRequests"):
+            return  # network data
+        if position == len(steps) - 1:
+            break
         key = _locate(node, step, path)
         child = node[key]
         if child is None and steps[position + 1] == ("key", "-") and op == "add":
@@ -307,6 +322,8 @@ class Program:
     name: str | None = None
     phase: str | None = None
     progress: float | None = None
+    status_id: int | None = None
+    phase_id: int | None = None
     parameters: dict[int, Value] = field(default_factory=dict)
     details: dict[int, Value] = field(default_factory=dict)
     control_id: int | None = None  # None while the appliance offers no program control (switched off)
@@ -330,6 +347,9 @@ class ApplianceState:
     program: Program = field(default_factory=Program)
     faults: list[dict[str, Any]] | None = None
     notifications: list[dict[str, Any]] = field(default_factory=list)
+    door: int | None = None  # attribute 107 of the device control
+    device_status: int | None = None  # status of the device control
+    requests: dict[int, tuple[int, ...]] = field(default_factory=dict)  # control id -> user requests
 
 
 def _values(items: Any) -> dict[int, Value]:
@@ -382,8 +402,14 @@ def parse_appliance(tree: dict[str, Any]) -> ApplianceState:
         operations=_operations(_section(tree, "operations")),
     )
     for control in _section(tree, "controls") or []:
+        if not isinstance(control, dict) or not isinstance(control.get("id"), int):
+            continue
+        state.requests[control["id"]] = _requests(control)
+        if control.get("type") == "DEVICE":
+            state.device_status = (control.get("status") or {}).get("id")
+            state.door = _door(control)
         # The control that runs the programs has this type on the dryer too.
-        if not isinstance(control, dict) or control.get("type") != "WASHING_DRUM":
+        if control.get("type") != "WASHING_DRUM" or state.program.control_id is not None:
             continue
         status = control.get("status") or {}
         operation = control.get("operation") or {}
@@ -392,17 +418,32 @@ def parse_appliance(tree: dict[str, Any]) -> ApplianceState:
             name=operation.get("name"),
             phase=(status.get("currentPhase") or {}).get("name"),
             progress=status.get("overallProgressPercent"),
+            status_id=status.get("id"),
+            phase_id=(status.get("currentPhase") or {}).get("id") or None,
             parameters=_values(operation.get("parameters")),
             details={**_values(status.get("details")), **_values(operation.get("details"))},
             control_id=control.get("id"),
-            requests=tuple(
-                r["id"]
-                for r in control.get("supportedUserRequests") or []
-                if isinstance(r, dict) and isinstance(r.get("id"), int)
-            ),
+            requests=_requests(control),
         )
-        break
     return state
+
+
+def _requests(control: dict[str, Any]) -> tuple[int, ...]:
+    return tuple(
+        r["id"]
+        for r in control.get("supportedUserRequests") or []
+        if isinstance(r, dict) and isinstance(r.get("id"), int)
+    )
+
+
+def _door(control: dict[str, Any]) -> int | None:
+    phase = (control.get("status") or {}).get("currentPhase") or {}
+    for item in phase.get("attributes") or []:
+        if isinstance(item, dict) and item.get("id") == 107:
+            value = item.get("value")
+            value = value.get("value") if isinstance(value, dict) else value
+            return value if isinstance(value, int) else None
+    return None
 
 
 def _operations(items: Any) -> dict[int, Operation]:
@@ -711,18 +752,214 @@ def consumption_total(doc: Any, ident: int) -> float | None:
     return sum(found) if found else None
 
 
-def match_appliances(listing: str, serials: set[str]) -> dict[str, str]:
-    """{serial: appliance id} from the FULL event of /Appliances, for the appliances we know."""
-    try:
-        payload = json.loads(listing)
-        items = payload["wifi"]
-    except (ValueError, KeyError, TypeError):
-        return {}
-    result = {}
-    for item in items or []:
-        if not isinstance(item, dict):
-            continue
-        serial = (item.get("ident") or {}).get("serialNo")
-        if serial in serials and item.get("id"):
-            result[serial] = str(item["id"])
-    return result
+# ------------------------------------------------------------- appliance list
+# `ident.applianceType` -> the type codes of Miele's 3rd party API, which the integration keeps using.
+APPLIANCE_TYPES = {
+    "WASHING_MACHINE": 1,
+    "TUMBLE_DRYER": 2,
+    "WASHING_MACHINE_SEMI_PROFESSIONAL": 3,
+    "TUMBLE_DRYER_SEMI_PROFESSIONAL": 4,
+    "DISHWASHER": 7,
+    "DISHWASHER_SEMI_PROFESSIONAL": 8,
+    "WASHER_DRYER": 24,
+}
+# Of an entry of the list only these are kept: the rest repeats the appliance stream.
+_LIST_KEYS = ("id", "ident", "state")
+
+
+@dataclass
+class Listed:
+    """One appliance as the appliance list describes it."""
+
+    appliance_id: str
+    serial: str
+    type_raw: int | None = None
+    type_name: str | None = None
+    name: str | None = None
+    tech_type: str | None = None
+    material: str | None = None
+    overall: str | None = None  # OFF, ON, FAILURE, NOT_CONNECTED, ...
+    remote_control: bool | None = None
+
+
+def _listed(item: Any) -> Listed | None:
+    if not isinstance(item, dict) or not item.get("id"):
+        return None
+    ident = item.get("ident") or {}
+    if not ident.get("serialNo"):
+        return None
+    state = item.get("state") or {}
+    remote = (state.get("remoteOperationStatus") or {}).get("isRemoteControlActivated")
+    return Listed(
+        appliance_id=str(item["id"]),
+        serial=ident["serialNo"],
+        type_raw=APPLIANCE_TYPES.get(ident.get("applianceType")),
+        type_name=ident.get("localizedType"),
+        name=ident.get("applianceName") or None,
+        tech_type=ident.get("techType"),
+        material=ident.get("materialNo"),
+        overall=state.get("overall"),
+        remote_control=remote if isinstance(remote, bool) else None,
+    )
+
+
+class ApplianceList:
+    """The appliance list, kept up to date from its event stream (updates not seen on real data)."""
+
+    def __init__(self) -> None:
+        self.data: dict[str, Any] | None = None
+
+    def _keep(self, items: Any) -> None:
+        self.data = {
+            "wifi": [
+                {k: v for k, v in item.items() if k in _LIST_KEYS}
+                for item in items
+                if isinstance(item, dict)
+            ]
+        }
+
+    def handle(self, event: str, data: str) -> bool:
+        """Apply one event. True when the list may have changed."""
+        if event not in ("FULL", "UPDATE"):
+            return False
+        try:
+            payload = json.loads(data)
+        except ValueError as err:
+            raise PatchError(f"{event} is not JSON") from err
+        if event == "FULL":
+            items = payload.get("wifi") if isinstance(payload, dict) else None
+            if not isinstance(items, list):
+                raise PatchError("no appliances in the list")
+            self._keep(sanitize(items))
+            return True
+        if self.data is None or not isinstance(payload, list):
+            raise PatchError("UPDATE without a list")
+        changed = False
+        for operation in payload:
+            steps = _steps(str(operation.get("path")) if isinstance(operation, dict) else "")
+            if len(steps) > 2 and steps[2][1] not in _LIST_KEYS:
+                continue
+            apply_operation(self.data, operation, ("wifi",))
+            changed = True
+        if changed:
+            self._keep(self.data["wifi"])
+        return changed
+
+    def appliances(self) -> dict[str, Listed]:
+        """By serial number."""
+        found = (_listed(item) for item in (self.data or {}).get("wifi", []))
+        return {item.serial: item for item in found if item}
+
+
+# ------------------------------------------------ state in the codes of the 3rd party API
+# Status of the program control -> status code. 1004 ("completed") depends on the phase, see below.
+_PROGRAM_STATUS = {1001: 4, 1002: 5, 1003: 6, 1006: 9}
+STATUS_PREPARATION, STATUS_COMPLETED = 1000, 1004
+COOLING_PHASES = frozenset({11008, 11027, 11038, 11046, 11055})
+ANTI_CREASE_PHASES = frozenset({11011, 11029})
+_DOOR_OPEN = 136314881
+_DOOR_SHUT = frozenset({136314882, 136314883, 136314884, 136314885})  # closed, (un)locking, locked
+_DEVICE_ERROR = 8
+
+# `program_key` / `phase_key` as the 3rd party API's English names made them; dashboards and cards use
+# them. Only the ids whose key differs from the app's English name (`names/en.json`) are listed.
+PROGRAM_KEYS = {
+    10031: "quickpowerwash",
+    10032: "quickpowerdry",
+    10038: "shirts",
+    10047: "bed_linens",
+    10048: "darks_denim",
+    10050: "downs_duvets",
+    10059: "pre_ironing",
+}
+PHASE_KEYS = {
+    11005: "rinse",
+    11012: "finish",
+    11029: "finish_anti_crease",
+    11047: "flexload_active",
+    11055: "comfort_cooling_finish",
+}
+
+
+def _key(table: dict[int, str], section: str, ident: int | None, name: str | None) -> str | None:
+    if ident in table:
+        return table[ident]
+    text = catalog_name(section, ident, "en") or name or ""
+    return re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_") or None
+
+
+def _status(state: ApplianceState, overall: str | None) -> int | None:
+    if overall in ("NOT_CONNECTED", "DISCONNECTED"):
+        return 255
+    if overall == "FAILURE" or state.device_status == _DEVICE_ERROR:
+        return 8
+    program = state.program
+    if program.control_id is None:
+        # Without a program control only the list tells "off" from "on".
+        return 1 if overall in (None, "OFF") else 2
+    if program.status_id == STATUS_COMPLETED:
+        # The dryer says "completed" from the start of cooling, while the program is still in use.
+        return 5 if program.phase_id in COOLING_PHASES | ANTI_CREASE_PHASES else 7
+    if program.status_id == STATUS_PREPARATION:
+        return 3 if program.id else 2
+    return _PROGRAM_STATUS.get(program.status_id)
+
+
+def _start_in(state: ApplianceState, now: datetime) -> int | None:
+    """Minutes until the delayed start."""
+    item = state.program.parameters.get(START_AT)
+    if item is None or not isinstance(item.value, int):
+        return None
+    if _unix(item):
+        seconds = item.value - now.timestamp()
+    else:
+        seconds = item.value - (now.hour * 3600 + now.minute * 60 + now.second)
+        if seconds < 0:
+            seconds += 86400
+    return max(int(-(-seconds // 60)), 0) or None
+
+
+def public_state(
+    state: ApplianceState, listed: Listed | None, language: str | None, now: datetime
+) -> dict[str, Any]:
+    """The fields of `model.DeviceState`. `language` is that of the own names, `now` local time."""
+    program = state.program
+    status = _status(state, listed.overall if listed else None)
+    program_id, phase_id = program.id, program.phase_id
+    name = program.name.strip() if program.name else None
+    phase = program.phase.strip() if program.phase else None
+    remaining = number(program.details, 339)
+    remaining = None if remaining is None else int(-(-remaining // 60))
+    if program.status_id == STATUS_COMPLETED:
+        remaining = 0
+    temperature = number(program.parameters, 323)
+    drying = program.parameters.get(118)
+    energy, water = number(program.details, 128), number(program.details, 129)
+    remote = listed.remote_control if listed else None
+    if remote is None and 267 in state.settings:
+        value = state.settings[267].value
+        remote = value if isinstance(value, bool) else None
+    return {
+        "status_raw": status,
+        "program_id": program_id,
+        "program": (catalog_name("program", program_id, language) or name or f"Program {program_id}")
+        if program_id else None,
+        "program_key": _key(PROGRAM_KEYS, "program", program_id, name) if program_id else None,
+        "phase_raw": phase_id,
+        "phase": (catalog_name("phase", phase_id, language) or phase) if phase_id else None,
+        "phase_key": _key(PHASE_KEYS, "phase", phase_id, phase) if phase_id else None,
+        "remaining_min": remaining,
+        "start_in_min": _start_in(state, now) if status == 4 else None,
+        "door_open": True if state.door == _DOOR_OPEN else False if state.door in _DOOR_SHUT else None,
+        "failure": status == 8,
+        "info": bool(state.notifications),
+        "full_remote_control": remote,
+        "mobile_start": armed(program),
+        "spin_speed": number(program.parameters, 294),
+        "drying_step": (catalog_name("value", drying.value, language) or drying.label
+                        or catalog_name("value", drying.value, "en"))
+        if drying and isinstance(drying.value, str) else None,
+        "target_temp": temperature or None,  # 0 is "cold"
+        "energy_forecast": energy,
+        "water_forecast": water,
+    }

@@ -9,7 +9,7 @@ from homeassistant.const import EntityCategory, UnitOfEnergy, UnitOfTime, UnitOf
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import LAST_USED_TYPES, WATER_TYPES
+from .const import CYCLE_TYPES, WATER_TYPES
 from .app_entities import async_add_app_numbers
 from .coordinator import MieleConfigEntry, MieleCoordinator, MieleDevice
 from .entity import MieleEntity, async_add_for_devices
@@ -23,9 +23,8 @@ class MieleNumberDescription(NumberEntityDescription):
     types: set[int]
 
 
-# The API has no lifetime figures, but the appliance shows them in its menu: type in what it
-# shows now (once) and the `*_total` sensors continue from there. Energy and water only where the cloud
-# reports consumption, otherwise the total would stay stuck at the typed-in value.
+# The totals count from the setup on. The appliance shows its lifetime figures in its menu: type in
+# what it shows now (once) and the `*_total` sensors continue from there.
 NUMBERS: tuple[MieleNumberDescription, ...] = (
     MieleNumberDescription(
         key="initial_runtime",
@@ -36,7 +35,7 @@ NUMBERS: tuple[MieleNumberDescription, ...] = (
         native_min_value=0,
         native_max_value=100000,
         native_step=0.1,
-        types=LAST_USED_TYPES,
+        types=CYCLE_TYPES,
     ),
     MieleNumberDescription(
         key="initial_energy",
@@ -67,6 +66,7 @@ class MieleNumber(MieleEntity, NumberEntity):
     entity_description: MieleNumberDescription
     _attr_entity_category = EntityCategory.CONFIG
     _attr_mode = NumberMode.BOX
+    _live = False
 
     def __init__(self, coordinator: MieleCoordinator, fab: str, description: MieleNumberDescription) -> None:
         super().__init__(coordinator, fab, description.key)

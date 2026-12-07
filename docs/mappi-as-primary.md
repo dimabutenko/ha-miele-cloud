@@ -1,6 +1,7 @@
 # Can the app API (MAPPI) become the main source? (investigation, 2026-12-07)
 
-Proposal only, nothing here is agreed or implemented. Companion to `mappi.md`.
+Historic: the user chose the full replacement, without the stages below; it is implemented in 0.7.0 (see
+`mappi.md`, "The only source"). Companion to `mappi.md`.
 
 **Sources:** the stream recordings of one washer (WQ1000) and one dryer (TQ1000WP), one answer of the appliance list,
 the app 4.20.0 (decompiled). Marks: **data** = seen in recordings or answers; **code** = only in the app;

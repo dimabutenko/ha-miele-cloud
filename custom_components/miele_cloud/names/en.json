@@ -273,23 +273,6 @@
     "energy_kwh": "Energy",
     "water_l": "Water"
   },
-  "drying_step": {
-    "0": "Extra dry",
-    "1": "Cupboard Dry plus",
-    "2": "Cupboard Dry",
-    "3": "Slightly dry",
-    "4": "Hand iron plus",
-    "5": "Hand iron",
-    "6": "Machine iron",
-    "7": "Smoothing"
-  },
-  "program_type": {
-    "0": "Normal operation",
-    "1": "Own programme",
-    "2": "Automatic programme",
-    "3": "Automatic programme",
-    "4": "Maintenance programme"
-  },
   "appliance": {
     "1": "Washing machine",
     "2": "Tumble dryer",

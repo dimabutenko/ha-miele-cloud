@@ -1,31 +1,37 @@
 {
-  "application_credentials": {
-    "description": "Create a free developer account and a client ID/secret at [{developer_url}]({developer_url}), then enter them here. See the [setup guide]({more_info_url})."
-  },
   "config": {
     "step": {
-      "pick_implementation": {
-        "title": "Pick authentication method"
-      },
       "reauth_confirm": {
-        "title": "Reauthenticate Miele Cloud",
-        "description": "The Miele Cloud integration needs to authorize your Miele account again."
+        "title": "Log in to Miele again",
+        "description": "Miele Cloud needs a login with your Miele account (the login of the Miele app)."
+      },
+      "user": {
+        "title": "Miele account",
+        "description": "The integration uses the undocumented API of the Miele app; it may change without notice. Enter the country of your Miele account.",
+        "data": {
+          "country": "Country code (two letters)"
+        }
+      },
+      "code": {
+        "title": "Log in to Miele",
+        "description": "1. Open [the Miele login page]({url}) in a desktop browser.\n2. Before logging in, open the developer tools (F12), tab **Network**.\n3. Log in. The browser cannot open the final address, which starts with `miele://oauth2-code/`.\n4. Copy that whole address from the developer tools and paste it here. It is valid for a short time and only once.",
+        "data": {
+          "redirect_url": "Address starting with miele://"
+        }
       }
+    },
+    "error": {
+      "unknown_country": "Miele offers no login for this country code, or the service cannot be reached",
+      "wrong_url": "This is not the address of this login. It starts with miele://oauth2-code/",
+      "login_rejected": "Miele rejected the login. Open the link again and paste the new address",
+      "cannot_connect": "Cannot reach Miele, try again",
+      "no_appliances": "This account has none of the appliances of this integration",
+      "wrong_account": "This account has none of the appliances of this integration"
     },
     "abort": {
       "already_configured": "Account is already configured",
       "already_in_progress": "Configuration flow is already in progress",
-      "authorize_url_timeout": "Timeout generating authorize URL",
-      "missing_configuration": "The component is not configured. Please follow the documentation.",
-      "missing_credentials": "Add your Miele client ID and secret under Application Credentials first.",
-      "no_url_available": "No URL available. For information about this error, [check the help section]({docs_url})",
-      "oauth_error": "Received invalid token data.",
-      "oauth_failed": "Error while obtaining access token.",
-      "oauth_timeout": "Timeout resolving OAuth token.",
-      "oauth_unauthorized": "OAuth authorization error while obtaining access token.",
-      "reauth_successful": "Re-authentication was successful",
-      "user_rejected_authorize": "Account linking rejected: {error}",
-      "wrong_account": "Authorized with a different Miele account"
+      "reauth_successful": "Re-authentication was successful"
     },
     "create_entry": {
       "default": "Successfully authenticated"
@@ -126,15 +132,6 @@
       },
       "water_forecast": {
         "name": "Water forecast"
-      },
-      "temperature": {
-        "name": "Temperature"
-      },
-      "program_type": {
-        "name": "Programme type"
-      },
-      "failure_message": {
-        "name": "Failure message"
       },
       "twindos_1_level": {
         "name": "TwinDos 1 level"
@@ -702,9 +699,6 @@
       "finished": {
         "name": "Programme finished"
       },
-      "smart_grid": {
-        "name": "Smart Grid"
-      },
       "anti_crease": {
         "name": "Anti-crease"
       },
@@ -1014,14 +1008,6 @@
   "options": {
     "step": {
       "init": {
-        "title": "Miele Cloud options",
-        "menu_options": {
-          "general": "Language",
-          "app_login": "Log in to the Miele app API (more data)",
-          "app_logout": "Remove the Miele app login"
-        }
-      },
-      "general": {
         "title": "Language",
         "data": {
           "language": "Language of names"
@@ -1029,32 +1015,7 @@
         "data_description": {
           "language": "Names of programmes, phases and values. English and Russian come with the integration; other languages are Miele's own names of programmes and phases."
         }
-      },
-      "app_login": {
-        "title": "Miele app API",
-        "description": "An optional second source with more data than the public API. It is the undocumented API of the Miele app and may change without notice. Enter the country of your Miele account.",
-        "data": {
-          "country": "Country code (two letters)"
-        }
-      },
-      "app_code": {
-        "title": "Log in to Miele",
-        "description": "1. Open [the Miele login page]({url}) in a desktop browser.\n2. Before logging in, open the developer tools (F12), tab **Network**.\n3. Log in. The browser cannot open the final address, which starts with `miele://oauth2-code/`.\n4. Copy that whole address from the developer tools and paste it here. It is valid for a short time and only once.",
-        "data": {
-          "redirect_url": "Address starting with miele://"
-        }
-      },
-      "app_logout": {
-        "title": "Remove the Miele app login",
-        "description": "Deletes the stored login of the Miele app API. The public API keeps working."
       }
-    },
-    "error": {
-      "unknown_country": "Miele offers no login for this country code, or the service cannot be reached",
-      "wrong_url": "This is not the address of this login. It starts with miele://oauth2-code/",
-      "login_rejected": "Miele rejected the login. Open the link again and paste the new address",
-      "cannot_connect": "Cannot reach Miele, try again",
-      "no_appliances": "This account has none of the appliances of this integration"
     }
   },
   "selector": {
@@ -1071,12 +1032,6 @@
         "nl": "Dutch",
         "ru": "Russian"
       }
-    }
-  },
-  "issues": {
-    "mappi_login": {
-      "title": "The Miele app login has expired",
-      "description": "Open the options of Miele Cloud and log in to the Miele app API again. Everything from the public API keeps working."
     }
   },
   "exceptions": {

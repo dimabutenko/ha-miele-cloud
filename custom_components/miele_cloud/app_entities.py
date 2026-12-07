@@ -1,6 +1,6 @@
-"""Entities of the second source (the Miele app API).
+"""Entities that show the appliance's tree as it is.
 
-They appear once the app API has delivered what they show, and depend on nothing but that source.
+They appear once the stream has delivered what they show.
 """
 
 from __future__ import annotations
@@ -398,7 +398,6 @@ class _AppEntity(MieleEntity):
 
     @property
     def available(self) -> bool:
-        # Not tied to the public API: only the app API decides.
         dev = self.coordinator.devices.get(self._fab)
         return dev is not None and dev.app is not None
 
@@ -499,11 +498,8 @@ class _AppSetting(_AppEntity):
         return self.device.app.settings[self._description.setting]
 
     async def _write(self, value: Any) -> None:
-        mappi = self.coordinator.mappi
         try:
-            if mappi is None:
-                raise MappiError("not logged in")
-            await mappi.write_setting(self._fab, self._description.setting, value)
+            await self.coordinator.mappi.write_setting(self._fab, self._description.setting, value)
         except MappiError as err:
             raise write_error("setting_not_changed", err) from err
 
@@ -591,12 +587,9 @@ class _AppControl(_AppEntity):
         return super().available and armed(self.device.app.program)
 
     async def _write(self, *writes: tuple[str, Any]) -> None:
-        mappi = self.coordinator.mappi
         try:
-            if mappi is None:
-                raise MappiError("not logged in")
             for path, value in writes:
-                await mappi.write_control(self._fab, path, value)
+                await self.coordinator.mappi.write_control(self._fab, path, value)
         except MappiError as err:
             raise write_error("program_not_changed", err) from err
 

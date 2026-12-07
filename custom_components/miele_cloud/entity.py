@@ -17,21 +17,22 @@ from .coordinator import MieleConfigEntry, MieleCoordinator, MieleDevice
 
 class MieleEntity(CoordinatorEntity[MieleCoordinator]):
     _attr_has_entity_name = True
+    _live = True  # unavailable without a recent state of the appliance
 
     def __init__(self, coordinator: MieleCoordinator, fab: str, key: str) -> None:
         super().__init__(coordinator)
         self._fab = fab
         self._attr_unique_id = f"{fab}_{key}"
         dev = coordinator.devices[fab]
-        label = dev.ident.get("deviceIdentLabel") or {}
+        # Only what is known is passed: the registry keeps the rest.
+        hardware = {"hw_version": dev.listed.material} if dev.listed.material else {}
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, fab)},
             manufacturer="Miele",
             name=f"Miele {dev.name}",
             model=dev.tech_type,
             serial_number=fab,
-            sw_version=(dev.ident.get("xkmIdentLabel") or {}).get("releaseVersion"),
-            hw_version=label.get("matNumber"),
+            **hardware,
         )
 
     @property
@@ -40,7 +41,8 @@ class MieleEntity(CoordinatorEntity[MieleCoordinator]):
 
     @property
     def available(self) -> bool:
-        return super().available and self._fab in self.coordinator.devices
+        dev = self.coordinator.devices.get(self._fab)
+        return super().available and dev is not None and (not self._live or dev.app is not None)
 
 
 def write_error(key: str, error: Exception | None = None) -> HomeAssistantError:

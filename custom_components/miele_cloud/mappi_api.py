@@ -1,4 +1,4 @@
-"""Client of the Miele app API. Read-only: GET, and POST only to obtain and refresh tokens."""
+"""Client of the Miele app API: GET, POST only for tokens, PATCH only for what the user changes."""
 
 from __future__ import annotations
 

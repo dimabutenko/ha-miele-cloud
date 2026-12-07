@@ -8,13 +8,10 @@
     "@dimabutenko"
   ],
   "config_flow": true,
-  "dependencies": [
-    "application_credentials"
-  ],
   "documentation": "https://github.com/dimabutenko/ha-miele-cloud",
   "integration_type": "hub",
   "iot_class": "cloud_push",
   "issue_tracker": "https://github.com/dimabutenko/ha-miele-cloud/issues",
   "requirements": [],
-  "version": "0.6.0"
+  "version": "0.7.0"
 }

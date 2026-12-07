@@ -43,6 +43,8 @@ from .model import (
     parse_state,
     watch_values,
 )
+from .mappi import MappiSource
+from .mappi_model import ApplianceState, cycle_statistics, running_consumption
 from .statistics_import import async_import_statistics
 
 _LOGGER = logging.getLogger(__name__)
@@ -51,6 +53,9 @@ type MieleConfigEntry = ConfigEntry[MieleCoordinator]
 
 STORE_VERSION = 1
 SAVE_DELAY_SECONDS = 30
+# Consumption grows every few seconds while a program runs: do not rewrite statistics or push back the
+# delayed save that often.
+WRITE_INTERVAL = timedelta(seconds=60)
 
 
 @dataclass
@@ -71,6 +76,11 @@ class MieleDevice:
     failure: dict[str, Any] | None = None
     watcher: ApiWatcher = field(default_factory=ApiWatcher)
     last_used_at: datetime | None = None
+    # The second source (app API), None while there is nothing recent from it.
+    app: ApplianceState | None = None
+    app_consumption: Any = None
+    imported_at: datetime | None = None
+    saved_running_at: datetime | None = None
     # The figures `ecoFeedback` carried when the current cycle was first seen (see `_eco`).
     eco_start: dict[str, Any] = field(default_factory=dict)
     # What it was for the last cycles (program, figures), shown in the diagnostics.
@@ -93,6 +103,20 @@ class MieleDevice:
     def name(self) -> str:
         return self.ident.get("deviceName") or self.type_name
 
+    def public_running(self, key: str) -> float | None:
+        part = (self.state.eco or {}).get(key)
+        value = part.get("value") if isinstance(part, dict) else None
+        return value if isinstance(value, (int, float)) else None
+
+    def running_consumption(self, *, with_app: bool = True) -> dict[str, float | None]:
+        """What the running program has used so far: the public API first, the app API else."""
+        app = running_consumption(self.app) if with_app and self.app else {}
+        result = {}
+        for metric, key in (("energy_kwh", "currentEnergyConsumption"), ("water_l", "currentWaterConsumption")):
+            public = self.public_running(key)
+            result[metric] = public if public is not None else app.get(metric)
+        return result
+
 
 class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
     config_entry: MieleConfigEntry
@@ -112,6 +136,7 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
             update_interval=timedelta(minutes=POLL_INTERVAL_MINUTES),
         )
         self.api = api
+        self.mappi: MappiSource | None = None  # set up only after a login of the app API
         self.language = language  # None = English (what the stream delivers)
         self.devices: dict[str, MieleDevice] = {}
         self._store: Store[dict[str, Any]] = Store(
@@ -139,12 +164,45 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
 
         return _remove
 
-    def _after_tracker(self, dev: MieleDevice) -> None:
+    # ------------------------------------------------------------ second source
+    def app_changed(self, fab: str) -> None:
+        """Something new from the app API."""
+        dev = self.devices.get(fab)
+        if dev is None:
+            return
+        now = dt_util.utcnow()
+        if self._count(dev, now):
+            if dev.saved_running_at is None or now - dev.saved_running_at >= WRITE_INTERVAL:
+                dev.saved_running_at = now
+                self._save_soon()
+        self._after_tracker(dev)
+        self.async_update_listeners()  # not async_set_updated_data: that would postpone the poll
+
+    def _count(self, dev: MieleDevice, now: datetime) -> bool:
+        """Take over the second source and count consumption. True when the tracker changed."""
+        appliance = self.mappi.appliances.get(dev.fab) if self.mappi else None
+        usable = appliance is not None and not self.mappi.auth_failed and appliance.fresh(now)
+        dev.app = appliance.state if usable else None
+        dev.app_consumption = appliance.consumption if usable else None
+        # Only a live stream is counted: an old tree may still describe the previous cycle.
+        live = usable and appliance.connected
+        changed = dev.tracker.count_running(dev.running_consumption(with_app=live), now)
+        if live and dev.app:
+            changed |= dev.tracker.count_statistics(cycle_statistics(dev.app), now)
+        return changed
+
+    def _after_tracker(self, dev: MieleDevice, *, force: bool = False) -> None:
         """Hand out the cycle events and write the statistics after the tracker changed."""
-        for event_type, payload in dev.tracker.pop_events():
+        events = dev.tracker.pop_events()
+        if self.mappi and any(event_type == "cycle_finished" for event_type, _ in events):
+            self.mappi.cycle_ended(dev.fab)
+        for event_type, payload in events:
             for callback in list(self._event_callbacks.get(dev.fab, ())):
                 callback(event_type, payload)
-        if dev.tracker.ledger_dirty:
+        now = dt_util.utcnow()
+        due = force or events or dev.imported_at is None or now - dev.imported_at >= WRITE_INTERVAL
+        if dev.tracker.ledger_dirty and due:
+            dev.imported_at = now
             dev.tracker.ledger_dirty = False
             async_import_statistics(self.hass, dev.fab, dev.name, dev.tracker.ledger, dev.offsets)
             self._save_soon()
@@ -159,7 +217,7 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
         dev.readings[key] = round(float(value), 3)
         dev.offsets[key] = round(float(value) - dev.tracker.counted(key), 3)
         dev.tracker.ledger_dirty = True
-        self._after_tracker(dev)
+        self._after_tracker(dev, force=True)
         self.async_set_updated_data(self.devices)
 
     # ----------------------------------------------------------------- storage
@@ -305,9 +363,12 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
                 dev.state = state
                 if was_running and state.status_raw != 5 and dev.type_raw in LAST_USED_TYPES:
                     self._schedule_last_used(fab)
+                    if self.mappi:
+                        self.mappi.cycle_ended(fab)  # the consumption figures of the app API
             dev.updated_at = now
             dev.tracker.touch(now)
             dirty |= dev.tracker.update(state, now)
+            dirty |= self._count(dev, now)
             self._after_tracker(dev)
             self._watch(dev, "state", watch_values(value.get("state")))
             self._check_ids(dev, state)

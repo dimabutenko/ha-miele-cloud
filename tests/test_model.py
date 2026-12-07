@@ -594,6 +594,48 @@ def test_phase_in_cycle():
     assert not model.phase_in_cycle(3) and not model.phase_in_cycle(1) and not model.phase_in_cycle(None)
 
 
+def _running_cycle(prog=10047):
+    tr = model.CycleTracker()
+    start = datetime(2026, 1, 1, 10, 0, tzinfo=timezone.utc)
+    tr.update(model.parse_state(raw_state(1, (0, 0), prog=0)), start - timedelta(minutes=1))
+    tr.update(model.parse_state(raw_state(5, (1, 30), prog=prog)), start)
+    return tr, start
+
+
+def test_running_consumption_is_counted_and_topped_up():
+    tr, start = _running_cycle()
+    before = {"energy_kwh": [7.5, 0.511]}
+    # the first minutes may still show the figure of the previous cycle
+    assert not tr.count_running({"energy_kwh": 0.511}, start + timedelta(minutes=1))
+    assert not tr.count_statistics(before, start + timedelta(minutes=1))
+    assert tr.totals["energy_kwh"] is None
+    tr.count_running({"energy_kwh": 0.2, "water_l": None}, start + timedelta(minutes=10))
+    tr.count_statistics(before, start + timedelta(minutes=10))
+    tr.count_running({"energy_kwh": 0.463}, start + timedelta(minutes=90))
+    tr.count_running({"energy_kwh": 0.1}, start + timedelta(minutes=91))  # never goes down
+    assert tr.totals["energy_kwh"] == 0.463 and tr.totals["water_l"] is None
+    tr = model.CycleTracker(json.loads(json.dumps(tr.to_dict())))  # survives a restart
+    end = start + timedelta(minutes=120)
+    tr.update(model.parse_state(raw_state(1, (0, 0), prog=0)), end)
+    assert tr.finished[-1]["energy_kwh"] == 0.463 and tr.totals["energy_kwh"] == 0.463
+    assert not tr.count_statistics(before, end)  # not updated yet: keep the running value
+    assert tr.count_statistics({"energy_kwh": [8.013, 0.511]}, end)
+    assert tr.totals["energy_kwh"] == 0.511 and tr.finished[-1]["energy_kwh"] == 0.511
+    assert not tr.count_statistics({"energy_kwh": [9.0, 0.9]}, end)  # only once
+    assert round(sum(tr.ledger["energy_kwh"].values()), 3) == 0.511
+
+
+def test_history_does_not_count_the_running_value_twice():
+    tr, start = _running_cycle()
+    tr.count_running({"energy_kwh": 0.38, "water_l": 38.0}, start + timedelta(minutes=60))
+    end = start + timedelta(minutes=120)
+    tr.update(model.parse_state(raw_state(1, (0, 0), prog=0)), end)
+    item = {"program_id": 10047, "program": "x", "start": start, "end": end, "energy_kwh": 0.4, "water_l": None}
+    tr.reconcile([item])
+    assert tr.totals["energy_kwh"] == 0.4 and tr.totals["water_l"] == 38.0
+    assert tr.finished[-1]["water_l"] == 38.0 and len(tr.finished) == 1
+
+
 for name, fn in list(globals().items()):
     if name.startswith("test_"):
         fn()

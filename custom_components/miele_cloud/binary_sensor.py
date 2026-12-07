@@ -14,6 +14,7 @@ from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .app_entities import async_add_app_binary_sensors
 from .coordinator import MieleConfigEntry, MieleCoordinator, MieleDevice
 from .model import is_anti_crease
 from .entity import MieleEntity, async_add_for_devices
@@ -107,3 +108,4 @@ async def async_setup_entry(
         return [MieleBinarySensor(coordinator, dev.fab, d) for d in BINARY_SENSORS]
 
     async_add_for_devices(hass, entry, async_add_entities, factory)
+    async_add_app_binary_sensors(entry, async_add_entities)

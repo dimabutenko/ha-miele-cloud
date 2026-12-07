@@ -24,6 +24,10 @@ OAUTH2_TOKEN = "https://auth.domestic.miele-iot.com/partner/realms/mcs/protocol/
 SCOPES = ["openid", "mcs_thirdparty_read", "mcs_thirdparty_write"]
 
 CONF_LANGUAGE = "language"
+# Login of the Miele app API (optional second source), kept apart from the public API token.
+CONF_MAPPI = "mappi"
+CONF_COUNTRY = "country"
+CONF_REDIRECT_URL = "redirect_url"
 DEFAULT_LANGUAGE = "en"
 # Languages the API localises program names for (pl works although the spec does not list it).
 LANGUAGES = ["en", "pl", "de", "da", "es", "fr", "it", "nb", "nl"]

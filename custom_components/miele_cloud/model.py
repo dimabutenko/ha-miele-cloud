@@ -35,6 +35,8 @@ STATUS_END = 7
 CYCLE_STATUSES = {5, 6, 9, 11}
 WAITING_STATUSES = {3, 4}
 
+# Figures of consumption at the start of a cycle may still be those of the previous one.
+START_SETTLE = timedelta(minutes=5)
 TOTALS_VERSION = 2  # bump to rebuild totals and ledger from the history on the next load
 MAX_FINISHED = 60
 MAX_PHASES = 40
@@ -404,7 +406,7 @@ class CycleTracker:
             self._ledger_add("runtime_min", rec.get("end"), minutes - counted)
             rec["counted_min"] = minutes
 
-    def _count_consumption(self, rec: dict[str, Any]) -> None:
+    def _count_consumption(self, rec: dict[str, Any], when: datetime | None = None) -> None:
         """Lifetime counters only ever grow: a total_increasing sensor that dips would be
         read by Home Assistant as a meter reset and booked as consumption."""
         for key, ckey in (("energy_kwh", "counted_energy"), ("water_l", "counted_water")):
@@ -416,8 +418,54 @@ class CycleTracker:
                 self.totals[key] = 0.0
             if value > counted:
                 self.totals[key] = round(self.totals[key] + value - counted, 3)
-                self._ledger_add(key, rec.get("end"), value - counted)
+                self._ledger_add(key, when or rec.get("end"), value - counted)
                 rec[ckey] = value
+
+    # ---------------------------------------------- consumption while running
+    def _settled(self, now: datetime) -> bool:
+        if not self.active:
+            return False
+        started = self.active.get("started_at")
+        return started is None or now - started >= START_SETTLE
+
+    def count_running(self, values: dict[str, float | None], now: datetime) -> bool:
+        """Count what the running program has used so far (`energy_kwh`, `water_l`)."""
+        if not self._settled(now):
+            return False
+        a = self.active
+        grown = False
+        for key, value in values.items():
+            if value is not None and (a.get(key) is None or value > a[key]):
+                a[key] = value
+                grown = True
+        if grown:
+            self._count_consumption(a, now)
+        return grown
+
+    def count_statistics(self, stats: dict[str, list[float]], now: datetime) -> bool:
+        """Top the last cycle up with the appliance's own figure for it.
+
+        `stats` is {metric: [lifetime total, last cycle]}. While a cycle runs they still describe
+        the one before, and are remembered; once they differ after the cycle, they are its own."""
+        if self.active:
+            if not self._settled(now):
+                return False
+            before = self.active.setdefault("app_before", {})
+            new = [k for k in stats if k not in before]
+            before.update({k: list(stats[k]) for k in new})
+            return bool(new)
+        rec = self.finished[-1] if self.finished else None
+        before = (rec or {}).get("app_before") or {}
+        changed = False
+        for key, pair in stats.items():
+            if key not in before or list(pair) == before[key]:
+                continue
+            del before[key]
+            if rec.get(key) is None or pair[1] > rec[key]:
+                rec[key] = pair[1]
+                self._count_consumption(rec, now)
+            changed = True
+        return changed
 
     def counted(self, offset_key: str) -> float:
         """What has been counted so far, in the unit of the `offset_key`
@@ -559,6 +607,8 @@ class CycleTracker:
             started, source = estimate, "estimated"  # first sight of a running cycle
         else:
             started, source = None, "unknown"
+        for rec in self.finished:
+            rec.pop("app_before", None)  # from now on the statistics may belong to this cycle
         self.active = {
             "program_id": st.program_id,
             "program": st.program,
@@ -670,8 +720,9 @@ class CycleTracker:
                 "end_source": end_source,
                 "released_at": released,
                 "end_error_s": error,
-                "water_l": None,
-                "energy_kwh": None,
+                # counted while it was running, if the appliance reported it
+                **{k: a.get(k) for k in ("water_l", "energy_kwh")},
+                **{k: a[k] for k in ("counted_water", "counted_energy", "app_before") if k in a},
             }
         )
         self.finished = self.finished[-MAX_FINISHED:]
@@ -726,6 +777,12 @@ class CycleTracker:
                         "energy_kwh": it["energy_kwh"],
                     }
                 )
+                a = self.active
+                if a and a.get("program_id") == it["program_id"] and a.get("started_at") and abs(a["started_at"] - start) <= tol:
+                    # the history already has the cycle that is still open here: do not count twice
+                    for ckey in ("counted_energy", "counted_water"):
+                        if ckey in a:
+                            self.finished[-1][ckey] = a[ckey]
                 self._book_cycle(self.finished[-1])
                 self._count_runtime(self.finished[-1], minutes)
                 self._count_consumption(self.finished[-1])
@@ -733,9 +790,12 @@ class CycleTracker:
                     self.events.append(("cycle_data_ready", self._event_payload(self.finished[-1])))
                 changed = True
                 continue
+            # a history entry without a figure does not erase what was counted
+            water = it["water_l"] if it["water_l"] is not None else rec.get("water_l")
+            energy = it["energy_kwh"] if it["energy_kwh"] is not None else rec.get("energy_kwh")
             if rec.get("end_source") == "server" and rec["start"] == start:
-                if (rec["water_l"], rec["energy_kwh"]) != (it["water_l"], it["energy_kwh"]):
-                    rec["water_l"], rec["energy_kwh"] = it["water_l"], it["energy_kwh"]
+                if (rec["water_l"], rec["energy_kwh"]) != (water, energy):
+                    rec["water_l"], rec["energy_kwh"] = water, energy
                     self._count_consumption(rec)
                     changed = True
                 continue
@@ -750,8 +810,8 @@ class CycleTracker:
                 program_min=minutes,
                 start_source="server",
                 end_source="server",
-                water_l=it["water_l"],
-                energy_kwh=it["energy_kwh"],
+                water_l=water,
+                energy_kwh=energy,
             )
             self._count_runtime(rec, minutes)
             self._count_consumption(rec)

@@ -55,14 +55,15 @@ Per appliance there are lifetime counters (`total_increasing`, so Home Assistant
 | Entity | Unit | Notes |
 |---|---|---|
 | Running time total | h | attributes: averages over the recorded cycles and the same per program (count, average minutes, energy, water) |
-| Energy total | kWh | washers and dishwashers; feeds the Energy dashboard (add it as an individual device) |
+| Energy total | kWh | washers, dishwashers, and the dryer with the app login; feeds the Energy dashboard (add it as an individual device) |
 | Water total | L | washers and dishwashers |
 
 and the figures of the last cycle: *Last cycle program, start, end, duration, energy, water* (the last five cycles are in
 the attributes).
 
-**Only the washer reports consumption.** The cloud keeps no history for the TQ1000 dryer, so the dryer has the running time
-only. Consumption values are calculated by the appliance, not measured.
+The totals grow while a program runs (not in its first five minutes, when the figures may still be those of the previous one).
+Consumption values are calculated by the appliance, not measured. In the public API **only the washer reports consumption**;
+the dryer's energy needs the app login (below).
 
 ### The appliance's own counters: type them in once
 
@@ -76,7 +77,8 @@ in its configuration section (*Settings > Devices > the appliance*).
   remembered at the setup, which the appliance's figure already contains) and sets the offset itself, so that the total equals
   your figure at that moment and grows from there.
 - Do it once. Typing a new figure later re-anchors the total (it can go down, which Home Assistant reads as a meter reset).
-- Not for the dryer's energy: the cloud gives no increments for it, so there is no total.
+- The dryer has no *Appliance energy* entity to type a figure into; with the app login its own counter is the sensor
+  *Appliance energy total*.
 - The running time is the program time (start to the end of the program); the appliance's own "operating hours" may count
   slightly differently (for example the crease guard of a dryer), so expect a small difference over time.
 
@@ -183,11 +185,50 @@ A program or a program phase has a numeric id. When one shows up that is not in 
 is on the appliance", so the id can be named in your dashboards and added to the lists. A phase is announced only while the
 appliance is in a cycle (status in use, pause or end of program); waiting states such as "Start Automatically" (id 11044) are not.
 
+## Miele app API (optional)
+
+The options of the integration offer a second login: to the API the Miele app itself uses, which knows more than the
+public one (TwinDos, program options, settings, counters). It is **undocumented** and may change without notice. It is
+only read, never written, and a failure there does not touch anything from the public API. The login was tried only with
+a Polish account.
+
+What it adds, per appliance, as far as the appliance reports it:
+
+- TwinDos: fill level (in the existing *TwinDos 1 / 2 level*), detergent, base dose, container state (a raw code), detergent
+  used by the last wash and in total;
+- the selected program: maximum load, the load the washer detected, the dryness the dryer has reached so far, soiling degree, TwinDos selection, cap, extras (one list; one switch-like sensor each, disabled);
+- the dryer's *Current energy*, and with it its *Energy total*; after a cycle the totals are topped up with the appliance's own
+  figure for that cycle;
+- *Appliance messages*: everything the appliance asks for (clean the filter, hygiene wash, refill TwinDos, ...) in one list;
+- the appliance's own counters: operating hours, total energy and water, hygiene counter, faults (disabled);
+- every other setting as a read-only sensor (disabled).
+
+*Appliance messages* has the texts in its attribute `messages` (Russian or English after the language of Home Assistant). To be
+told about each new one (replace the entity and the notify action with yours):
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: sensor.miele_tumble_dryer_appliance_messages
+variables:
+  new: >
+    {% set old = (trigger.from_state.attributes.messages if trigger.from_state else none) or [] %}
+    {{ (trigger.to_state.attributes.messages or []) | reject('in', old) | list }}
+conditions:
+  - "{{ new | count > 0 }}"
+actions:
+  - action: notify.notify
+    data:
+      message: "{{ trigger.to_state.attributes.friendly_name }}: {{ new | join(', ') }}"
+```
+
+Names of values (detergents, extras) are the ones Miele sends in the language chosen for the integration.
+
 ## Diagnostics
 
 *Settings > Devices & services > Miele Cloud > the three dots > Download diagnostics* gives the raw answers of the Miele API for
 every appliance (`/devices/<serial>`, `ident`, `state`, `actions`, `programs`, `lastUsedPrograms`, `fillingLevels`,
-`failureDetails`, the short list) together with the stored cycle data, offsets and totals. Nothing secret is included. It is
+`failureDetails`, the short list) together with the stored cycle data, offsets and totals. No tokens or network data are included, and serial numbers are replaced. It is
 the quickest way to see what the cloud really reports for your appliances.
 
 ## Known limits of the cloud API
@@ -203,9 +244,10 @@ the quickest way to see what the cloud really reports for your appliances.
 
 ```
 python -I tests/test_model.py
+python -I tests/test_mappi.py
 ```
 
-`model.py` has no Home Assistant imports and holds the parsing and progress logic.
+`model.py` and `mappi_model.py` have no Home Assistant imports and hold the parsing and progress logic.
 
 ## License
 

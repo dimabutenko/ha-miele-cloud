@@ -25,10 +25,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
+from .app_entities import async_add_app_sensors
 from .const import DRYING_TYPES, LAST_USED_TYPES, SPIN_TYPES, WATER_TYPES
 from .coordinator import MieleConfigEntry, MieleCoordinator, MieleDevice
 from .entity import MieleEntity, async_add_for_devices
-from .model import STATUS_OPTIONS, snake
+from .mappi_model import number
+from .model import START_SETTLE, STATUS_OPTIONS, snake
 
 PARALLEL_UPDATES = 0
 
@@ -87,6 +89,24 @@ def _eco(dev: MieleDevice, key: str) -> float | None:
             if value == first:
                 return None
     return value
+
+
+def _current(dev: MieleDevice, key: str, metric: str) -> float | None:
+    """The public API while it reports the figure at all, else the app API (the dryer)."""
+    if dev.public_running(key) is not None:
+        return _eco(dev, key)
+    if not dev.tracker.is_active:
+        return None
+    started = (dev.tracker.active or {}).get("started_at")
+    if started and dt_util.utcnow() - started < START_SETTLE:
+        # may still be the figure of the previous cycle
+        return None
+    return dev.running_consumption()[metric]
+
+
+def _twindos_level(dev: MieleDevice, number_: int) -> Any:
+    app = number(dev.app.settings, 479 + number_) if dev.app else None
+    return app if app is not None else dev.filling.get(f"twinDosContainer{number_}FillingLevel")
 
 
 def _forecast_percent(dev: MieleDevice, key: str) -> float | None:
@@ -307,7 +327,7 @@ SENSORS: tuple[MieleSensorDescription, ...] = (
         state_class=SensorStateClass.TOTAL_INCREASING,
         suggested_display_precision=2,
         value_fn=lambda d: _consumption_total(d, "energy_kwh", "energy_kwh"),
-        types=LAST_USED_TYPES,  # unknown until the cloud reports consumption (dryers: not yet)
+        types=LAST_USED_TYPES,  # unknown until consumption is reported (dryers: by the app API only)
     ),
     MieleSensorDescription(
         key="water_total",
@@ -328,7 +348,7 @@ SENSORS: tuple[MieleSensorDescription, ...] = (
         device_class=SensorDeviceClass.ENERGY,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         suggested_display_precision=2,
-        value_fn=lambda d: _eco(d, "currentEnergyConsumption"),
+        value_fn=lambda d: _current(d, "currentEnergyConsumption", "energy_kwh"),
         attrs_fn=lambda d: {"forecast": (d.state.eco or {}).get("energyForecast")},
         types=LAST_USED_TYPES,
     ),
@@ -338,7 +358,7 @@ SENSORS: tuple[MieleSensorDescription, ...] = (
         device_class=SensorDeviceClass.WATER,
         native_unit_of_measurement=UnitOfVolume.LITERS,
         suggested_display_precision=1,
-        value_fn=lambda d: _eco(d, "currentWaterConsumption"),
+        value_fn=lambda d: _current(d, "currentWaterConsumption", "water_l"),
         attrs_fn=lambda d: {"forecast": (d.state.eco or {}).get("waterForecast")},
         types=WATER_TYPES,
     ),
@@ -384,7 +404,7 @@ SENSORS: tuple[MieleSensorDescription, ...] = (
         translation_key="twindos_1_level",
         native_unit_of_measurement=PERCENTAGE,
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda d: d.filling.get("twinDosContainer1FillingLevel"),
+        value_fn=lambda d: _twindos_level(d, 1),
         types=SPIN_TYPES,
     ),
     MieleSensorDescription(
@@ -392,7 +412,7 @@ SENSORS: tuple[MieleSensorDescription, ...] = (
         translation_key="twindos_2_level",
         native_unit_of_measurement=PERCENTAGE,
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda d: d.filling.get("twinDosContainer2FillingLevel"),
+        value_fn=lambda d: _twindos_level(d, 2),
         types=SPIN_TYPES,
     ),
     MieleSensorDescription(
@@ -452,3 +472,4 @@ async def async_setup_entry(
         ]
 
     async_add_for_devices(hass, entry, async_add_entities, factory)
+    async_add_app_sensors(entry, async_add_entities)

@@ -141,6 +141,95 @@
       },
       "twindos_2_level": {
         "name": "TwinDos 2, уровень"
+      },
+      "app_twindos_1_detergent": {
+        "name": "TwinDos 1: средство"
+      },
+      "app_twindos_1_dose": {
+        "name": "TwinDos 1: базовая доза"
+      },
+      "app_twindos_1_state": {
+        "name": "TwinDos 1: состояние контейнера"
+      },
+      "app_twindos_1_used_last": {
+        "name": "TwinDos 1: расход за последнюю стирку"
+      },
+      "app_twindos_1_used_total": {
+        "name": "TwinDos 1: расход всего"
+      },
+      "app_twindos_2_detergent": {
+        "name": "TwinDos 2: средство"
+      },
+      "app_twindos_2_dose": {
+        "name": "TwinDos 2: базовая доза"
+      },
+      "app_twindos_2_state": {
+        "name": "TwinDos 2: состояние контейнера"
+      },
+      "app_twindos_2_used_last": {
+        "name": "TwinDos 2: расход за последнюю стирку"
+      },
+      "app_twindos_2_used_total": {
+        "name": "TwinDos 2: расход всего"
+      },
+      "app_soiling": {
+        "name": "Степень загрязнения"
+      },
+      "app_twindos_choice": {
+        "name": "Выбор TwinDos"
+      },
+      "app_extras": {
+        "name": "Опции программы",
+        "state": {
+          "none": "Нет"
+        }
+      },
+      "app_operating_hours": {
+        "name": "Часы работы (прибор)"
+      },
+      "app_energy_total": {
+        "name": "Энергия всего (прибор)"
+      },
+      "app_water_total": {
+        "name": "Вода всего (прибор)"
+      },
+      "app_hygiene_counter": {
+        "name": "Счётчик гигиены"
+      },
+      "app_hygiene_threshold": {
+        "name": "Порог счётчика гигиены"
+      },
+      "app_faults": {
+        "name": "Счётчик неисправностей"
+      },
+      "app_setting": {
+        "name": "Настройка {name}"
+      },
+      "app_load_detected": {
+        "name": "Определённая загрузка"
+      },
+      "app_load_max": {
+        "name": "Максимальная загрузка"
+      },
+      "app_dryness_reached": {
+        "name": "Достигнутая сухость",
+        "state": {
+          "none": "Ещё влажное",
+          "hand_iron_2": "Под утюг ••",
+          "hand_iron_1": "Под утюг •",
+          "normal": "Нормально",
+          "normal_plus": "Нормально плюс",
+          "extra_dry": "Особо сухое"
+        }
+      },
+      "app_notifications": {
+        "name": "Сообщения прибора",
+        "state": {
+          "none": "Нет"
+        }
+      },
+      "app_cooling_temperature": {
+        "name": "Температура охлаждения"
       }
     },
     "binary_sensor": {
@@ -170,6 +259,51 @@
       },
       "anti_crease": {
         "name": "Защита от сминания"
+      },
+      "app_cap": {
+        "name": "Капсула"
+      },
+      "app_extra_quick": {
+        "name": "Быстро"
+      },
+      "app_extra_eco": {
+        "name": "Экономия"
+      },
+      "app_extra_extra_quiet": {
+        "name": "Особо тихо"
+      },
+      "app_extra_pre_wash": {
+        "name": "Предварительная стирка"
+      },
+      "app_extra_rinse_hold": {
+        "name": "Стоп с водой"
+      },
+      "app_extra_rinsing_plus": {
+        "name": "Больше полосканий"
+      },
+      "app_extra_single_wash": {
+        "name": "SingleWash"
+      },
+      "app_extra_soak": {
+        "name": "Замачивание"
+      },
+      "app_extra_dry_care_40": {
+        "name": "DryCare 40"
+      },
+      "app_extra_gentle_plus": {
+        "name": "Бережно плюс"
+      },
+      "app_extra_hygiene_plus": {
+        "name": "Гигиена плюс"
+      },
+      "app_extra_pre_iron": {
+        "name": "Разглаживание"
+      },
+      "app_extra_single_dry": {
+        "name": "SingleDry"
+      },
+      "app_extra_stains": {
+        "name": "Пятна"
       }
     },
     "button": {
@@ -217,14 +351,47 @@
   "options": {
     "step": {
       "init": {
-        "title": "Параметры Miele Cloud",
+        "title": "Настройки Miele Cloud",
+        "menu_options": {
+          "general": "Язык",
+          "app_login": "Войти в API приложения Miele (больше данных)",
+          "app_logout": "Удалить вход приложения Miele"
+        }
+      },
+      "general": {
+        "title": "Язык",
         "data": {
           "language": "Язык названий программ"
         },
         "data_description": {
           "language": "Названия программ и фаз. Облако локализует только их, статусы остаются английскими."
         }
+      },
+      "app_login": {
+        "title": "API приложения Miele",
+        "description": "Необязательный второй источник, где данных больше, чем в публичном API (только чтение). Это недокументированный API приложения Miele, он может измениться без предупреждения. Укажите страну учётной записи Miele.",
+        "data": {
+          "country": "Код страны (две буквы)"
+        }
+      },
+      "app_code": {
+        "title": "Вход в Miele",
+        "description": "1. Откройте [страницу входа Miele]({url}) в браузере на компьютере.\n2. До входа откройте инструменты разработчика (F12), вкладку **Network** (Сеть).\n3. Войдите. Последний адрес, начинающийся с `miele://oauth2-code/`, браузер открыть не сможет.\n4. Скопируйте этот адрес целиком из инструментов разработчика и вставьте сюда. Он действует недолго и только один раз.",
+        "data": {
+          "redirect_url": "Адрес, начинающийся с miele://"
+        }
+      },
+      "app_logout": {
+        "title": "Удалить вход приложения Miele",
+        "description": "Удаляет сохранённый вход в API приложения Miele. Публичный API продолжит работать."
       }
+    },
+    "error": {
+      "unknown_country": "Для этого кода страны входа у Miele нет, или сервис недоступен",
+      "wrong_url": "Это не адрес этого входа. Он начинается с miele://oauth2-code/",
+      "login_rejected": "Miele отклонил вход. Откройте ссылку заново и вставьте новый адрес",
+      "cannot_connect": "Нет связи с Miele, попробуйте ещё раз",
+      "no_appliances": "В этой учётной записи нет ни одного прибора этой интеграции"
     }
   },
   "selector": {
@@ -240,6 +407,12 @@
         "nb": "Норвежский",
         "nl": "Нидерландский"
       }
+    }
+  },
+  "issues": {
+    "mappi_login": {
+      "title": "Вход приложения Miele больше не действует",
+      "description": "Откройте настройки Miele Cloud и войдите в API приложения Miele заново. Всё из публичного API продолжает работать."
     }
   }
 }

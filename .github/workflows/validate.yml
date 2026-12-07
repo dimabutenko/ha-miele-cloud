@@ -15,6 +15,7 @@ jobs:
         with:
           python-version: "3.13"
       - run: python -I tests/test_model.py
+      - run: python -I tests/test_mappi.py
       - run: python -m compileall -q custom_components
 
   hacs:

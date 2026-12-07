@@ -141,6 +141,95 @@
       },
       "twindos_2_level": {
         "name": "TwinDos 2 level"
+      },
+      "app_twindos_1_detergent": {
+        "name": "TwinDos 1 detergent"
+      },
+      "app_twindos_1_dose": {
+        "name": "TwinDos 1 base dose"
+      },
+      "app_twindos_1_state": {
+        "name": "TwinDos 1 container state"
+      },
+      "app_twindos_1_used_last": {
+        "name": "TwinDos 1 used by last wash"
+      },
+      "app_twindos_1_used_total": {
+        "name": "TwinDos 1 used total"
+      },
+      "app_twindos_2_detergent": {
+        "name": "TwinDos 2 detergent"
+      },
+      "app_twindos_2_dose": {
+        "name": "TwinDos 2 base dose"
+      },
+      "app_twindos_2_state": {
+        "name": "TwinDos 2 container state"
+      },
+      "app_twindos_2_used_last": {
+        "name": "TwinDos 2 used by last wash"
+      },
+      "app_twindos_2_used_total": {
+        "name": "TwinDos 2 used total"
+      },
+      "app_soiling": {
+        "name": "Soiling degree"
+      },
+      "app_twindos_choice": {
+        "name": "TwinDos selection"
+      },
+      "app_extras": {
+        "name": "Program extras",
+        "state": {
+          "none": "None"
+        }
+      },
+      "app_operating_hours": {
+        "name": "Appliance operating hours"
+      },
+      "app_energy_total": {
+        "name": "Appliance energy total"
+      },
+      "app_water_total": {
+        "name": "Appliance water total"
+      },
+      "app_hygiene_counter": {
+        "name": "Hygiene counter"
+      },
+      "app_hygiene_threshold": {
+        "name": "Hygiene threshold"
+      },
+      "app_faults": {
+        "name": "Fault count"
+      },
+      "app_setting": {
+        "name": "Setting {name}"
+      },
+      "app_load_detected": {
+        "name": "Detected load"
+      },
+      "app_load_max": {
+        "name": "Maximum load"
+      },
+      "app_dryness_reached": {
+        "name": "Dryness reached",
+        "state": {
+          "none": "Still damp",
+          "hand_iron_2": "Hand iron ••",
+          "hand_iron_1": "Hand iron •",
+          "normal": "Normal",
+          "normal_plus": "Normal plus",
+          "extra_dry": "Extra dry"
+        }
+      },
+      "app_notifications": {
+        "name": "Appliance messages",
+        "state": {
+          "none": "None"
+        }
+      },
+      "app_cooling_temperature": {
+        "name": "Cooling temperature"
       }
     },
     "binary_sensor": {
@@ -170,6 +259,51 @@
       },
       "anti_crease": {
         "name": "Crease guard"
+      },
+      "app_cap": {
+        "name": "Cap"
+      },
+      "app_extra_quick": {
+        "name": "Quick"
+      },
+      "app_extra_eco": {
+        "name": "Energy saving"
+      },
+      "app_extra_extra_quiet": {
+        "name": "Extra quiet"
+      },
+      "app_extra_pre_wash": {
+        "name": "Pre-wash"
+      },
+      "app_extra_rinse_hold": {
+        "name": "Rinse hold"
+      },
+      "app_extra_rinsing_plus": {
+        "name": "Rinsing plus"
+      },
+      "app_extra_single_wash": {
+        "name": "SingleWash"
+      },
+      "app_extra_soak": {
+        "name": "Soak"
+      },
+      "app_extra_dry_care_40": {
+        "name": "DryCare 40"
+      },
+      "app_extra_gentle_plus": {
+        "name": "Gentle plus"
+      },
+      "app_extra_hygiene_plus": {
+        "name": "Hygiene plus"
+      },
+      "app_extra_pre_iron": {
+        "name": "Pre-ironing"
+      },
+      "app_extra_single_dry": {
+        "name": "SingleDry"
+      },
+      "app_extra_stains": {
+        "name": "Stains"
       }
     },
     "button": {
@@ -218,13 +352,46 @@
     "step": {
       "init": {
         "title": "Miele Cloud options",
+        "menu_options": {
+          "general": "Language",
+          "app_login": "Log in to the Miele app API (more data)",
+          "app_logout": "Remove the Miele app login"
+        }
+      },
+      "general": {
+        "title": "Language",
         "data": {
           "language": "Language of program names"
         },
         "data_description": {
           "language": "Names of programs and phases. The cloud only localises them; statuses stay English."
         }
+      },
+      "app_login": {
+        "title": "Miele app API",
+        "description": "An optional second source with more data than the public API (read-only). It is the undocumented API of the Miele app and may change without notice. Enter the country of your Miele account.",
+        "data": {
+          "country": "Country code (two letters)"
+        }
+      },
+      "app_code": {
+        "title": "Log in to Miele",
+        "description": "1. Open [the Miele login page]({url}) in a desktop browser.\n2. Before logging in, open the developer tools (F12), tab **Network**.\n3. Log in. The browser cannot open the final address, which starts with `miele://oauth2-code/`.\n4. Copy that whole address from the developer tools and paste it here. It is valid for a short time and only once.",
+        "data": {
+          "redirect_url": "Address starting with miele://"
+        }
+      },
+      "app_logout": {
+        "title": "Remove the Miele app login",
+        "description": "Deletes the stored login of the Miele app API. The public API keeps working."
       }
+    },
+    "error": {
+      "unknown_country": "Miele offers no login for this country code, or the service cannot be reached",
+      "wrong_url": "This is not the address of this login. It starts with miele://oauth2-code/",
+      "login_rejected": "Miele rejected the login. Open the link again and paste the new address",
+      "cannot_connect": "Cannot reach Miele, try again",
+      "no_appliances": "This account has none of the appliances of this integration"
     }
   },
   "selector": {
@@ -240,6 +407,12 @@
         "nb": "Norwegian",
         "nl": "Dutch"
       }
+    }
+  },
+  "issues": {
+    "mappi_login": {
+      "title": "The Miele app login has expired",
+      "description": "Open the options of Miele Cloud and log in to the Miele app API again. Everything from the public API keeps working."
     }
   }
 }

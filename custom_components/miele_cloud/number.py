@@ -46,7 +46,7 @@ NUMBERS: tuple[MieleNumberDescription, ...] = (
         native_min_value=0,
         native_max_value=1000000,
         native_step=0.01,
-        types=WATER_TYPES,
+        types=CYCLE_TYPES,  # dryers report energy too (app API), only water is limited to WATER_TYPES
     ),
     MieleNumberDescription(
         key="initial_water",

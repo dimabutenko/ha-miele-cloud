@@ -179,7 +179,7 @@
   "notification": {
     "11500": "The program is being cancelled",
     "11501": "Cancelling: cooling down",
-    "11502": "Run the hygiene or cleaning program",
+    "11502": "Select a programme at 60 °C or higher or run the 'Clean machine' programme. “Clean machine” now?",
     "11503": "Clean the IntensiveFlow filter",
     "11504": "Remove the empty cap",
     "11505": "Check the dosing",

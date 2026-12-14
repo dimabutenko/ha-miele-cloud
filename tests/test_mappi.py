@@ -394,6 +394,14 @@ def test_option_names():
         assert named == {int(k[12:]) for k in entity["sensor"] if k.startswith("app_setting_")}
 
 
+def test_program_and_phase_ids_are_the_same_in_every_language():
+    """An id is announced as unknown only when the English dictionary has no name for it."""
+    for section in ("program", "phase"):
+        assert set(m.CATALOG["en"][section]) == set(m.CATALOG["ru"][section])
+    assert m.catalog_name("phase", 11001, "en") == "Pre-wash"
+    assert m.catalog_name("phase", 1, "en") is None
+
+
 if __name__ == "__main__":
     tests = [v for k, v in dict(globals()).items() if k.startswith("test_")]
     for test in tests:

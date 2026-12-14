@@ -15,7 +15,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
-from .const import DEFAULT_LANGUAGE, DOMAIN, EVENT_UNKNOWN_ID, KNOWN_PHASE_IDS, KNOWN_PROGRAM_IDS
+from .const import DEFAULT_LANGUAGE, DOMAIN, EVENT_UNKNOWN_ID
 from .model import Announced, CycleTracker, DeviceState, phase_in_cycle
 from .mappi import MappiSource
 from .mappi_model import (
@@ -251,11 +251,11 @@ class MieleCoordinator(DataUpdateCoordinator[dict[str, MieleDevice]]):
 
     def _check_ids(self, dev: MieleDevice, state: DeviceState) -> None:
         """Tell once when a program or a phase has an id nobody has named yet."""
-        for kind, ident, name, known in (
-            ("program", state.program_id, state.program, KNOWN_PROGRAM_IDS),
-            ("phase", state.phase_raw, state.phase, KNOWN_PHASE_IDS),
+        for kind, ident, name in (
+            ("program", state.program_id, state.program),
+            ("phase", state.phase_raw, state.phase),
         ):
-            if not ident or ident in known:
+            if not ident or catalog_name(kind, ident, "en"):  # en and ru hold the same ids
                 continue
             if kind == "phase" and not phase_in_cycle(state.status_raw):
                 continue  # a waiting state, not a step: do not burn the one-time announcement
